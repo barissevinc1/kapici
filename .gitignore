@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Secrets and local config: must never be committed
+.env
+.env.*
+*.pem
+*.key
+config.toml
+kapici.toml
+
+# Real network data and backups (contain personal data)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+backups/
+exports/
+*.pcap
+*.pcapng
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store

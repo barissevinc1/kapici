@@ -1,0 +1,43 @@
+# Kapıcı
+
+[English](README.md) | **Türkçe**
+
+Kapıcı, **kendi** ev ağınızdaki cihazları düzenli olarak tarar, bir envanter tutar ve daha önce görülmemiş bir cihaz bağlandığında sizi uyarır.
+
+> **Durum:** Geliştirme aşamasında (v0.0.1). Henüz tarama yapmıyor.
+
+## Yalnızca kendi ağınızda kullanın
+
+Kapıcı yalnızca sahibi olduğunuz veya taranması için açık izin aldığınız ağlarda kullanılmak üzere tasarlanmıştır. Başkasının ağını izinsiz taramak birçok ülkede yasa dışıdır. Araç bu sınırı kodda da uygular:
+
+- Yalnızca özel IP aralıkları (RFC 1918: 10/8, 172.16/12, 192.168/16) taranır.
+- Yalnızca ARP kullanılır; port taraması, trafik dinleme veya cihaza müdahale yoktur.
+- Veriler yalnızca sizin bilgisayarınızda kalır. Telemetri yoktur.
+
+Ayrıntılar: [docs/tr/etik-kullanim.md](docs/tr/etik-kullanim.md).
+
+## Planlanan özellikler (v0.1)
+
+- Yerel alt ağda ARP taraması
+- Cihaz envanteri (MAC, IP, üretici, ilk/son görülme) SQLite'ta
+- Yeni cihaz bağlanınca ntfy ile bildirim
+- Tanıdık cihazlara takma ad verme
+- CSV/JSON dışa aktarma ve yedekleme
+- İngilizce ve Türkçe arayüz
+
+## Geliştirme
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+ruff check .
+mypy
+```
+
+Katkılar Türkçe veya İngilizce olabilir. Bkz. [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Lisans
+
+[MIT](LICENSE)
