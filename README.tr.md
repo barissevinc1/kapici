@@ -4,7 +4,7 @@
 
 Kapıcı, **kendi** ev ağınızdaki cihazları düzenli olarak tarar, bir envanter tutar ve daha önce görülmemiş bir cihaz bağlandığında sizi uyarır.
 
-> **Durum:** Geliştirme aşamasında (v0.0.1). Henüz tarama yapmıyor.
+> **Durum:** Geliştirme aşamasında. `kapici scan` ağındaki cihazları listeliyor; envanter ve uyarılar henüz yok.
 
 ## Yalnızca kendi ağınızda kullanın
 
@@ -15,6 +15,20 @@ Kapıcı yalnızca sahibi olduğunuz veya taranması için açık izin aldığı
 - Veriler yalnızca sizin bilgisayarınızda kalır. Telemetri yoktur.
 
 Ayrıntılar: [docs/tr/etik-kullanim.md](docs/tr/etik-kullanim.md).
+
+## Kullanım
+
+```bash
+# Yerel ağı otomatik bul ve tara
+sudo kapici scan
+
+# Ya da ağı kendin belirt
+sudo kapici scan --network 192.168.1.0/24
+```
+
+ARP taraması ham soket erişimi ister, bu yüzden şimdilik `kapici scan` komutu `sudo` ile çalışır. Root olmadan, yalnızca `CAP_NET_RAW` yetkisiyle çalışan kurulum systemd servisiyle birlikte gelecek (Hafta 7). Sistemdeki Python'a `setcap` uygulamaktan kaçın: bu, makinedeki her Python betiğine ham soket erişimi verir.
+
+Kapıcı genel ağları ve /24'ten büyük ağları reddeder (/16'ya kadar izin vermek için `--allow-large`).
 
 ## Planlanan özellikler (v0.1)
 

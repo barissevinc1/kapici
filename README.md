@@ -4,7 +4,7 @@
 
 Kapici (from Turkish *kapıcı*, "doorkeeper") scans **your own** home network on a schedule, keeps an inventory of the devices it sees, and alerts you when a device it has never seen before joins.
 
-> **Status:** early development (v0.0.1). It does not scan yet.
+> **Status:** early development. `kapici scan` lists the devices on your network; the inventory and alerts are not there yet.
 
 ## Use it only on your own network
 
@@ -15,6 +15,20 @@ Kapici is meant only for networks you own or have explicit permission to scan. S
 - Data stays on your machine. There is no telemetry.
 
 See [docs/ethical-use.md](docs/ethical-use.md).
+
+## Usage
+
+```bash
+# Detect the local network automatically and scan it
+sudo kapici scan
+
+# Or name the network yourself
+sudo kapici scan --network 192.168.1.0/24
+```
+
+ARP scanning needs raw socket access, so for now `kapici scan` runs with `sudo`. A setup that runs without root, with only the `CAP_NET_RAW` capability, will come with the systemd service (planned for week 7). Avoid running `setcap` on your system-wide Python: that would give every Python script on the machine raw socket access.
+
+Kapici refuses public networks and anything larger than a /24 (use `--allow-large` for up to a /16).
 
 ## Planned features (v0.1)
 

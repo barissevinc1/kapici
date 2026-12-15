@@ -21,6 +21,7 @@ classifiers = [
 ]
 dependencies = [
     "typer>=0.15",
+    "scapy>=2.6",
 ]
 
 [project.optional-dependencies]
@@ -48,11 +49,15 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "B", "UP", "S", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101"]
+"tests/*" = ["S101", "S104"]
 
 [tool.mypy]
 strict = true
 files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["scapy.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
