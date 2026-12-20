@@ -1,0 +1,42 @@
+{
+  // Development container for GitHub Codespaces and VS Code Dev Containers.
+  // Note: a codespace runs in the cloud, not on your home network, so real
+  // network scans must be run on your own machine. Use it for code, tests,
+  // linting and type checks.
+  "name": "Kapıcı",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+
+  // 2 cores are enough for this project and use the free quota slowest.
+  "hostRequirements": {
+    "cpus": 2
+  },
+
+  // Dependencies go into a project virtualenv (.venv, git-ignored) that is
+  // put first on PATH, so `pytest`, `ruff` and `mypy` work in any terminal.
+  "postCreateCommand": "python -m venv .venv && .venv/bin/pip install -e '.[dev]'",
+  "remoteEnv": {
+    "PATH": "${containerWorkspaceFolder}/.venv/bin:${containerEnv:PATH}"
+  },
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.mypy-type-checker",
+        "charliermarsh.ruff"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python",
+        "python.testing.pytestEnabled": true,
+        "python.testing.unittestEnabled": false,
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.formatOnSave": true,
+          "editor.codeActionsOnSave": {
+            "source.organizeImports": "explicit"
+          }
+        }
+      }
+    }
+  }
+}

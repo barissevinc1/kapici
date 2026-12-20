@@ -27,6 +27,14 @@ See [docs/ethical-use.md](docs/ethical-use.md).
 
 ## Development
 
+### In GitHub Codespaces
+
+Open the repository on GitHub and choose **Code → Codespaces → Create codespace on main**. The container installs Python 3.12 and the development tools by itself. When it is ready, run `pytest`, `ruff check .` and `mypy` in the terminal.
+
+A codespace runs in the cloud, not on your home network, so it cannot scan your devices. Run real scans on your own machine. Stop the codespace when you are done so it does not use your free quota.
+
+### On your own machine
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
