@@ -4,7 +4,7 @@
 
 Kapici (from Turkish *kapıcı*, "doorkeeper") scans **your own** home network on a schedule, keeps an inventory of the devices it sees, and alerts you when a device it has never seen before joins.
 
-> **Status:** early development. `kapici scan` lists the devices on your network and records them in an inventory; alerts are not there yet.
+> **Status:** early development. `kapici scan` lists the devices on your network and records them in an inventory; new devices can be pushed to your phone via ntfy.
 
 ## Use it only on your own network
 
@@ -33,6 +33,23 @@ Each scan is saved to a local inventory (`~/.local/share/kapici/kapici.db`, read
 For each device Kapici also shows the manufacturer (from the offline OUI database that ships with Scapy) and the hostname (reverse DNS, asked of the DNS server your computer already uses; turn it off with `--no-resolve`). Phones and laptops often use a random "private" MAC address: these are marked `(random MAC)`, and such a device may show up as `NEW` again when its address changes.
 
 Kapici refuses public networks and anything larger than a /24 (use `--allow-large` for up to a /16).
+
+### Notifications
+
+Kapici can push a notification to your phone through [ntfy](https://ntfy.sh) when a new device joins. Settings come from environment variables only (never from command-line options, which other users on the machine can see). Type them with `read -rs` so they stay out of your shell history and off the screen:
+
+```bash
+read -rs KAPICI_NTFY_URL && export KAPICI_NTFY_URL       # e.g. https://ntfy.sh/a-long-random-topic
+read -rs KAPICI_NTFY_TOKEN && export KAPICI_NTFY_TOKEN   # only if your ntfy server needs a token
+sudo --preserve-env=KAPICI_NTFY_URL,KAPICI_NTFY_TOKEN kapici notify-test
+sudo --preserve-env=KAPICI_NTFY_URL,KAPICI_NTFY_TOKEN kapici scan
+```
+
+- On the public ntfy.sh server anyone who knows the topic name can read it, so use a long random name, or better, your own ntfy server with an access token.
+- `https` is required, except for an ntfy server on your own network.
+- Only `new` devices are reported by default; use `--notify-on new,back,ip_changed` for more, or `--notify-on ""` for none. Trusted devices are never reported.
+- Each event is sent once. If sending fails, the scan still succeeds and the event is retried on the next scan for up to 24 hours.
+- `sudo` drops environment variables, hence `--preserve-env`. A configuration file will replace this later.
 
 ## Planned features (v0.1)
 

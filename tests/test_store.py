@@ -153,3 +153,32 @@ def test_random_mac_flag_is_stored(conn: sqlite3.Connection) -> None:
     phone = dev("192.168.1.3", "da:a1:19:00:00:01")
     store.record_scan(conn, NET, [phone], now=T0, info={phone.mac: DeviceInfo(None, None, True)})
     assert store.list_devices(conn)[0].random_mac
+
+
+def _new_device_event(conn: sqlite3.Connection, when: datetime) -> None:
+    store.record_scan(conn, NET, [dev("192.168.1.2", "aa:00:00:00:00:01")], now=when)
+    store.record_scan(
+        conn,
+        NET,
+        [dev("192.168.1.2", "aa:00:00:00:00:01"), dev("192.168.1.9", "aa:00:00:00:00:09")],
+        now=when + timedelta(minutes=5),
+    )
+
+
+def test_pending_events_and_mark_notified(conn: sqlite3.Connection) -> None:
+    _new_device_event(conn, T0)
+    now = T0 + timedelta(minutes=6)
+    [pending] = store.pending_events(conn, {"new"}, now=now)
+    assert (pending.type, pending.mac) == ("new", "aa:00:00:00:00:09")
+    assert store.pending_events(conn, {"back"}, now=now) == []
+    assert store.pending_events(conn, set(), now=now) == []
+    store.mark_notified(conn, [pending.id])
+    assert store.pending_events(conn, {"new"}, now=now) == []
+
+
+def test_pending_events_skip_trusted_and_old(conn: sqlite3.Connection) -> None:
+    _new_device_event(conn, T0)
+    assert store.pending_events(conn, {"new"}, now=T0 + timedelta(days=2)) == []
+    with conn:
+        conn.execute("UPDATE devices SET trusted = 1 WHERE mac = 'aa:00:00:00:00:09'")
+    assert store.pending_events(conn, {"new"}, now=T0 + timedelta(minutes=6)) == []

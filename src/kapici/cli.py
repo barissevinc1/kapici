@@ -14,7 +14,7 @@ from typing import Annotated
 
 import typer
 
-from kapici import __version__, enrich, scanner, store
+from kapici import __version__, enrich, notify, scanner, store
 from kapici.network import NetworkDetectionError, UnsafeTargetError, validate_target
 
 DbOption = Annotated[
@@ -76,8 +76,17 @@ def scan(
             help="Look up hostnames with reverse DNS (asks your usual DNS server).",
         ),
     ] = True,
+    notify_on: Annotated[
+        str,
+        typer.Option(
+            "--notify-on",
+            help="Comma-separated events to push via ntfy: new, back, ip_changed. "
+            "Empty to send nothing. Needs KAPICI_NTFY_URL.",
+        ),
+    ] = "new",
 ) -> None:
     """Scan your own local network with ARP and list the devices found."""
+    notify_types, ntfy = _notification_setup(notify_on)
     try:
         if network is None:
             detected, detected_iface = scanner.detect_local_network()
@@ -100,6 +109,8 @@ def scan(
     if save:
         with _open_store(db) as conn:
             result = store.record_scan(conn, target, devices, info=info)
+            if ntfy and notify_types:
+                _send_pending(conn, ntfy, notify_types)
         for event in result.events:
             status.setdefault(event.mac, EVENT_LABELS[event.type])
         if result.baseline:
@@ -141,6 +152,54 @@ def devices(db: DbOption = None) -> None:
             f"{d.mac:<18} {d.last_ip:<16} {_local(d.first_seen):<17} "
             f"{_local(d.last_seen):<17} {about}".rstrip()
         )
+
+
+@app.command(name="notify-test")
+def notify_test() -> None:
+    """Send a test notification to check the ntfy settings."""
+    _types, ntfy = _notification_setup("")
+    if ntfy is None:
+        typer.echo(
+            f"Error: set {notify.URL_ENV} first (and {notify.TOKEN_ENV} if needed).", err=True
+        )
+        raise typer.Exit(code=2)
+    try:
+        notify.send(ntfy, "Kapici: test", "Notifications from Kapici work.")
+    except notify.NotifyError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=5) from exc
+    typer.echo("Test notification sent.")
+
+
+def _notification_setup(notify_on: str) -> tuple[set[str], notify.NtfyConfig | None]:
+    types = {t.strip() for t in notify_on.split(",") if t.strip()}
+    unknown = types - set(notify.TITLES)
+    if unknown:
+        typer.echo(
+            f"Error: unknown event(s) for --notify-on: {', '.join(sorted(unknown))}. "
+            f"Use: {', '.join(notify.TITLES)}.",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    try:
+        return types, notify.NtfyConfig.from_env()
+    except notify.NotifyError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+
+
+def _send_pending(conn: sqlite3.Connection, ntfy: notify.NtfyConfig, types: set[str]) -> None:
+    """Push events that were not delivered yet; failed ones are retried next scan."""
+    pending = store.pending_events(conn, types)
+    if not pending:
+        return
+    try:
+        notify.notify_events(ntfy, pending)
+    except notify.NotifyError as exc:
+        typer.echo(f"Warning: notification not sent, will retry next scan: {exc}", err=True)
+        return
+    store.mark_notified(conn, (e.id for e in pending))
+    typer.echo(f"Sent a notification about {len(pending)} event(s).", err=True)
 
 
 @contextmanager

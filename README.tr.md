@@ -4,7 +4,7 @@
 
 Kapıcı, **kendi** ev ağınızdaki cihazları düzenli olarak tarar, bir envanter tutar ve daha önce görülmemiş bir cihaz bağlandığında sizi uyarır.
 
-> **Durum:** Geliştirme aşamasında. `kapici scan` ağındaki cihazları listeliyor ve envantere kaydediyor; uyarılar henüz yok.
+> **Durum:** Geliştirme aşamasında. `kapici scan` ağındaki cihazları listeliyor ve envantere kaydediyor; yeni cihazlar ntfy ile telefonuna bildirilebiliyor.
 
 ## Yalnızca kendi ağınızda kullanın
 
@@ -33,6 +33,23 @@ Her tarama yerel bir envantere kaydedilir (`~/.local/share/kapici/kapici.db`, ya
 Kapıcı her cihaz için üreticiyi (Scapy ile gelen çevrimdışı OUI veritabanından) ve hostname'i de gösterir (ters DNS sorgusu, bilgisayarının zaten kullandığı DNS sunucusuna sorulur; `--no-resolve` ile kapatılır). Telefonlar ve dizüstü bilgisayarlar çoğu zaman rastgele "özel" MAC adresi kullanır: bunlar `(random MAC)` olarak işaretlenir ve adres değiştiğinde aynı cihaz yeniden `NEW` görünebilir.
 
 Kapıcı genel ağları ve /24'ten büyük ağları reddeder (/16'ya kadar izin vermek için `--allow-large`).
+
+### Bildirimler
+
+Kapıcı, ağa yeni bir cihaz bağlandığında [ntfy](https://ntfy.sh) üzerinden telefonuna bildirim gönderebilir. Ayarlar yalnızca ortam değişkenlerinden okunur (makinedeki diğer kullanıcıların görebileceği komut satırı seçeneklerinden asla okunmaz). Kabuk geçmişine düşmemeleri ve ekranda görünmemeleri için `read -rs` ile gir:
+
+```bash
+read -rs KAPICI_NTFY_URL && export KAPICI_NTFY_URL       # örn. https://ntfy.sh/uzun-rastgele-bir-konu
+read -rs KAPICI_NTFY_TOKEN && export KAPICI_NTFY_TOKEN   # yalnızca ntfy sunucun token istiyorsa
+sudo --preserve-env=KAPICI_NTFY_URL,KAPICI_NTFY_TOKEN kapici notify-test
+sudo --preserve-env=KAPICI_NTFY_URL,KAPICI_NTFY_TOKEN kapici scan
+```
+
+- Herkese açık ntfy.sh sunucusunda konu adını bilen herkes mesajları okuyabilir. Bu yüzden uzun ve rastgele bir ad seç, daha iyisi kendi ntfy sunucunu token ile kullan.
+- Kendi ağındaki bir ntfy sunucusu dışında `https` zorunludur.
+- Varsayılan olarak yalnızca `new` (yeni cihaz) bildirilir. Daha fazlası için `--notify-on new,back,ip_changed`, hiçbiri için `--notify-on ""` kullan. Güvenilir olarak işaretlenen cihazlar hiç bildirilmez.
+- Her olay bir kez gönderilir. Gönderim başarısız olursa tarama yine başarılı sayılır ve olay 24 saate kadar sonraki taramalarda yeniden denenir.
+- `sudo` ortam değişkenlerini sildiği için `--preserve-env` gerekir. İleride bunun yerini bir ayar dosyası alacak.
 
 ## Planlanan özellikler (v0.1)
 

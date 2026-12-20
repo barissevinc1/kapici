@@ -8,6 +8,8 @@ from typer.testing import CliRunner
 from kapici import __version__, scanner
 from kapici.cli import app
 
+from .conftest import FakeNtfy
+
 runner = CliRunner()
 
 
@@ -136,3 +138,62 @@ def test_no_resolve_sends_no_dns_queries(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(enrich, "_reverse_dns", must_not_resolve)
     result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "--no-resolve"])
     assert result.exit_code == 0
+
+
+def _scans_with_a_new_device() -> list[list[scanner.Device]]:
+    known = [scanner.Device(ipaddress.IPv4Address("192.168.1.5"), "aa:bb:cc:dd:ee:01")]
+    stranger = scanner.Device(ipaddress.IPv4Address("192.168.1.66"), "aa:bb:cc:dd:ee:66")
+    return [known, [*known, stranger], [*known, stranger]]
+
+
+def test_scan_notifies_new_devices_once(
+    monkeypatch: pytest.MonkeyPatch, fake_ntfy: FakeNtfy
+) -> None:
+    monkeypatch.setenv("KAPICI_NTFY_URL", fake_ntfy.url)
+    for found in _scans_with_a_new_device():
+        monkeypatch.setattr(scanner, "arp_scan", lambda *a, _f=found, **k: _f)
+        assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    # Baseline: nothing. Second scan: one notification. Third scan: no repeat.
+    assert len(fake_ntfy.requests) == 1
+    assert "aa:bb:cc:dd:ee:66" in str(fake_ntfy.requests[0]["body"])
+
+
+def test_failed_notification_is_retried(
+    monkeypatch: pytest.MonkeyPatch, fake_ntfy: FakeNtfy
+) -> None:
+    monkeypatch.setenv("KAPICI_NTFY_URL", fake_ntfy.url)
+    scans = _scans_with_a_new_device()
+    fake_ntfy.status = 500
+    for found in scans[:2]:
+        monkeypatch.setattr(scanner, "arp_scan", lambda *a, _f=found, **k: _f)
+        result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+        assert result.exit_code == 0  # a failed notification does not fail the scan
+    assert "will retry" in result.output
+    fake_ntfy.status = 200
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: scans[2])
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    assert len(fake_ntfy.requests) == 2  # the failed try, then the successful retry
+
+
+def test_bad_notify_settings_stop_before_scanning(monkeypatch: pytest.MonkeyPatch) -> None:
+    def must_not_scan(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("scan must not run")
+
+    monkeypatch.setattr(scanner, "arp_scan", must_not_scan)
+    bad_event = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "--notify-on", "nwe"])
+    assert bad_event.exit_code == 2
+    assert "unknown event" in bad_event.output
+    monkeypatch.setenv("KAPICI_NTFY_URL", "http://ntfy.sh/topic")
+    insecure = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert insecure.exit_code == 2
+    assert "https" in insecure.output
+
+
+def test_notify_test_command(monkeypatch: pytest.MonkeyPatch, fake_ntfy: FakeNtfy) -> None:
+    assert runner.invoke(app, ["notify-test"]).exit_code == 2  # not configured
+    monkeypatch.setenv("KAPICI_NTFY_URL", fake_ntfy.url)
+    ok = runner.invoke(app, ["notify-test"])
+    assert ok.exit_code == 0
+    assert len(fake_ntfy.requests) == 1
+    fake_ntfy.status = 401
+    assert runner.invoke(app, ["notify-test"]).exit_code == 5

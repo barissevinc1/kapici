@@ -7,6 +7,7 @@ created with owner-only permissions and never leaves the machine.
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
 import sqlite3
 from collections.abc import Iterable, Mapping
@@ -258,3 +259,65 @@ def list_devices(conn: sqlite3.Connection) -> list[InventoryDevice]:
         )
         for row in rows
     ]
+
+
+@dataclass(frozen=True)
+class PendingEvent:
+    id: int
+    type: str
+    mac: str
+    ip: str
+    old_ip: str | None
+    created_at: datetime
+    vendor: str | None
+    hostname: str | None
+    alias: str | None
+    random_mac: bool
+
+
+def pending_events(
+    conn: sqlite3.Connection,
+    types: Iterable[str],
+    *,
+    now: datetime | None = None,
+    max_age: timedelta = timedelta(hours=24),
+) -> list[PendingEvent]:
+    """Events not yet notified, oldest first.
+
+    Events of trusted devices are skipped, and so are events older than
+    `max_age`: after a long outage you get recent news, not a backlog.
+    """
+    wanted = sorted(set(types))
+    if not wanted:
+        return []
+    since = _ts((now or _now()) - max_age)
+    rows = conn.execute(
+        "SELECT e.id, e.type, e.mac, e.ip, e.old_ip, e.created_at, "
+        "d.vendor, d.hostname, d.alias, d.random_mac "
+        "FROM events e JOIN devices d ON d.mac = e.mac "
+        "WHERE e.notified = 0 AND d.trusted = 0 "
+        "AND e.type IN (SELECT value FROM json_each(?)) "
+        "AND e.created_at >= ? ORDER BY e.id",
+        (json.dumps(wanted), since),
+    ).fetchall()
+    return [
+        PendingEvent(
+            id=row["id"],
+            type=row["type"],
+            mac=row["mac"],
+            ip=row["ip"],
+            old_ip=row["old_ip"],
+            created_at=_parse_ts(row["created_at"]),
+            vendor=row["vendor"],
+            hostname=row["hostname"],
+            alias=row["alias"],
+            random_mac=bool(row["random_mac"]),
+        )
+        for row in rows
+    ]
+
+
+def mark_notified(conn: sqlite3.Connection, event_ids: Iterable[int]) -> None:
+    """Record that these events were delivered, so they are never sent twice."""
+    with conn:
+        conn.executemany("UPDATE events SET notified = 1 WHERE id = ?", [(i,) for i in event_ids])
