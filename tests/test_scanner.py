@@ -1,0 +1,58 @@
+import ipaddress
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+import scapy.sendrecv
+
+from kapici import scanner
+
+NET = ipaddress.IPv4Network("192.168.1.0/24")
+
+
+def _reply(ip: str, mac: str) -> tuple[None, SimpleNamespace]:
+    return (None, SimpleNamespace(psrc=ip, hwsrc=mac))
+
+
+def test_arp_scan_returns_sorted_unique_devices(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: dict[str, Any] = {}
+
+    def fake_srp(packet: Any, **kwargs: Any) -> tuple[list[Any], list[Any]]:
+        calls.update(kwargs)
+        answered = [
+            _reply("192.168.1.20", "AA:BB:CC:00:00:02"),
+            _reply("192.168.1.3", "aa:bb:cc:00:00:01"),
+            _reply("192.168.1.20", "aa:bb:cc:00:00:02"),  # duplicate answer
+            _reply("10.0.0.9", "aa:bb:cc:00:00:09"),  # outside the target: ignored
+        ]
+        return answered, []
+
+    monkeypatch.setattr(scapy.sendrecv, "srp", fake_srp)
+    devices = scanner.arp_scan(NET, iface="eth0", timeout=1)
+
+    assert [str(d.ip) for d in devices] == ["192.168.1.3", "192.168.1.20"]
+    assert devices[1].mac == "aa:bb:cc:00:00:02"
+    assert calls["iface"] == "eth0"
+    assert calls["inter"] > 0  # never flood the network
+
+
+def test_arp_scan_explains_missing_privileges(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_srp(packet: Any, **kwargs: Any) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(scapy.sendrecv, "srp", fake_srp)
+    with pytest.raises(scanner.ScanPermissionError, match="CAP_NET_RAW"):
+        scanner.arp_scan(NET)
+
+
+def test_detect_local_network_reads_real_routing_table() -> None:
+    # Uses the real Scapy routing table: it must either find a network or fail
+    # with a clear NetworkDetectionError, never crash.
+    from kapici.network import NetworkDetectionError
+
+    try:
+        network, iface = scanner.detect_local_network()
+    except NetworkDetectionError:
+        return
+    assert isinstance(network, ipaddress.IPv4Network)
+    assert iface
