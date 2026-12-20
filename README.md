@@ -30,6 +30,8 @@ ARP scanning needs raw socket access, so for now `kapici scan` runs with `sudo`.
 
 Each scan is saved to a local inventory (`~/.local/share/kapici/kapici.db`, readable only by you; with `sudo` it lives in root's home). The first scan that finds devices becomes your starting inventory and raises no alerts. After that, `kapici scan` marks devices as `NEW`, `BACK` (away for more than 24 hours) or `IP CHANGED`. Use `--no-save` to scan without recording anything, and `kapici devices` to list everything Kapici has seen. Individual sightings are deleted after 30 days.
 
+For each device Kapici also shows the manufacturer (from the offline OUI database that ships with Scapy) and the hostname (reverse DNS, asked of the DNS server your computer already uses; turn it off with `--no-resolve`). Phones and laptops often use a random "private" MAC address: these are marked `(random MAC)`, and such a device may show up as `NEW` again when its address changes.
+
 Kapici refuses public networks and anything larger than a /24 (use `--allow-large` for up to a /16).
 
 ## Planned features (v0.1)

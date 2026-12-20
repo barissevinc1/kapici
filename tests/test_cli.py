@@ -100,3 +100,39 @@ def test_unreadable_inventory_gives_clean_error(tmp_path: Path) -> None:
     result = runner.invoke(app, ["devices", "--db", str(bad)])
     assert result.exit_code == 4
     assert "cannot open the inventory" in result.output
+
+
+def test_scan_shows_vendor_hostname_and_random_mac(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import enrich
+
+    found = [
+        scanner.Device(ipaddress.IPv4Address("192.168.1.2"), "b8:27:eb:12:34:56"),
+        scanner.Device(ipaddress.IPv4Address("192.168.1.3"), "da:a1:19:00:00:01"),
+    ]
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: found)
+    monkeypatch.setattr(enrich, "_reverse_dns", lambda ip: "pi.lan" if ip.endswith(".2") else None)
+
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert result.exit_code == 0
+    pi_line = next(line for line in result.output.splitlines() if "b8:27:eb" in line)
+    assert "Raspberry Pi" in pi_line
+    assert "pi.lan" in pi_line
+    phone_line = next(line for line in result.output.splitlines() if "da:a1:19" in line)
+    assert "(random MAC)" in phone_line
+
+    listing = runner.invoke(app, ["devices"])
+    assert "pi.lan" in listing.output
+    assert "(random MAC)" in listing.output
+
+
+def test_no_resolve_sends_no_dns_queries(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import enrich
+
+    def must_not_resolve(ip: str) -> None:
+        raise AssertionError("reverse DNS must not run with --no-resolve")
+
+    found = [scanner.Device(ipaddress.IPv4Address("192.168.1.2"), "b8:27:eb:12:34:56")]
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: found)
+    monkeypatch.setattr(enrich, "_reverse_dns", must_not_resolve)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "--no-resolve"])
+    assert result.exit_code == 0
