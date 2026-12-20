@@ -27,6 +27,14 @@ Ayrıntılar: [docs/tr/etik-kullanim.md](docs/tr/etik-kullanim.md).
 
 ## Geliştirme
 
+### GitHub Codespaces'te
+
+Depoyu GitHub'da açın ve **Code → Codespaces → Create codespace on main** seçin. Kapsayıcı Python 3.12'yi ve geliştirme araçlarını kendisi kurar. Hazır olunca terminalde `pytest`, `ruff check .` ve `mypy` çalıştırın.
+
+Codespace sizin ev ağınızda değil bulutta çalışır, bu yüzden cihazlarınızı tarayamaz. Gerçek taramaları kendi bilgisayarınızda yapın. İşiniz bitince codespace'i durdurun ki ücretsiz kotanız boşa harcanmasın.
+
+### Kendi bilgisayarınızda
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
