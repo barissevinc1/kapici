@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- Device inventory in SQLite (`~/.local/share/kapici/kapici.db`, owner-only permissions) with schema versioning and an automatic backup before schema upgrades.
+- `kapici scan` saves each scan and marks devices as NEW, BACK or IP CHANGED; the first scan that finds devices is a silent baseline. `--no-save` skips recording.
+- `kapici devices` lists every known device.
+- Sightings older than 30 days are deleted.
 - `kapici scan`: ARP scan of the local network, with automatic network detection.
 - Safety boundary: only private (RFC 1918) IPv4 networks, at most /24 unless `--allow-large` (hard limit /16).
 - Project skeleton: package layout, `kapici version` command, tests, CI.

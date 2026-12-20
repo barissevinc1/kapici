@@ -1,4 +1,5 @@
 import ipaddress
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -61,3 +62,41 @@ def test_scan_reports_missing_privileges(monkeypatch: pytest.MonkeyPatch) -> Non
     result = runner.invoke(app, ["scan", "--network", "192.168.1.0/24"])
     assert result.exit_code == 3
     assert "CAP_NET_RAW" in result.output
+
+
+def test_scan_saves_inventory_and_flags_new_devices(monkeypatch: pytest.MonkeyPatch) -> None:
+    first = [scanner.Device(ipaddress.IPv4Address("192.168.1.5"), "aa:bb:cc:dd:ee:01")]
+    second = first + [scanner.Device(ipaddress.IPv4Address("192.168.1.6"), "aa:bb:cc:dd:ee:02")]
+
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: first)
+    baseline = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert baseline.exit_code == 0
+    assert "First scan" in baseline.output
+    assert "NEW" not in baseline.output
+
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: second)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert result.exit_code == 0
+    new_lines = [line for line in result.output.splitlines() if "NEW" in line]
+    assert len(new_lines) == 1
+    assert "aa:bb:cc:dd:ee:02" in new_lines[0]
+
+    listing = runner.invoke(app, ["devices"])
+    assert listing.exit_code == 0
+    assert "aa:bb:cc:dd:ee:01" in listing.output
+    assert "aa:bb:cc:dd:ee:02" in listing.output
+
+
+def test_scan_no_save_leaves_inventory_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    found = [scanner.Device(ipaddress.IPv4Address("192.168.1.5"), "aa:bb:cc:dd:ee:01")]
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: found)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "--no-save"]).exit_code == 0
+    assert "inventory is empty" in runner.invoke(app, ["devices"]).output
+
+
+def test_unreadable_inventory_gives_clean_error(tmp_path: Path) -> None:
+    bad = tmp_path / "not-a-db"
+    bad.write_text("this is not sqlite")
+    result = runner.invoke(app, ["devices", "--db", str(bad)])
+    assert result.exit_code == 4
+    assert "cannot open the inventory" in result.output
