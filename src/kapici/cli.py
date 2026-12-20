@@ -5,12 +5,29 @@ User-facing strings are in English for now; Turkish translations are planned (se
 
 from __future__ import annotations
 
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
-from kapici import __version__, scanner
+from kapici import __version__, scanner, store
 from kapici.network import NetworkDetectionError, UnsafeTargetError, validate_target
+
+DbOption = Annotated[
+    Path | None,
+    typer.Option("--db", help="Inventory database. Default: ~/.local/share/kapici/kapici.db."),
+]
+
+EVENT_LABELS = {"new": "NEW", "back": "BACK", "ip_changed": "IP CHANGED"}
+
+
+def _local(moment: datetime) -> str:
+    return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+
 
 app = typer.Typer(
     help="Kapici: keeps an inventory of the devices on your own home network.",
@@ -39,6 +56,10 @@ def scan(
     allow_large: Annotated[
         bool, typer.Option("--allow-large", help="Allow networks up to /16.")
     ] = False,
+    db: DbOption = None,
+    save: Annotated[
+        bool, typer.Option("--save/--no-save", help="Record the scan in the inventory.")
+    ] = True,
 ) -> None:
     """Scan your own local network with ARP and list the devices found."""
     try:
@@ -58,7 +79,52 @@ def scan(
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=3) from exc
 
-    typer.echo(f"{'IP':<16} MAC")
+    status: dict[str, str] = {}
+    if save:
+        with _open_store(db) as conn:
+            result = store.record_scan(conn, target, devices)
+        for event in result.events:
+            status.setdefault(event.mac, EVENT_LABELS[event.type])
+        if result.baseline:
+            typer.echo(
+                "First scan: these devices are saved as your starting inventory; "
+                "no alerts are raised for them.",
+                err=True,
+            )
+
+    typer.echo(f"{'IP':<16} {'MAC':<18} STATUS")
     for device in devices:
-        typer.echo(f"{device.ip!s:<16} {device.mac}")
+        typer.echo(f"{device.ip!s:<16} {device.mac:<18} {status.get(device.mac, '')}".rstrip())
     typer.echo(f"{len(devices)} device(s) found.", err=True)
+
+
+@app.command()
+def devices(db: DbOption = None) -> None:
+    """List every device in the inventory, most recently seen first."""
+    with _open_store(db) as conn:
+        known = store.list_devices(conn)
+    if not known:
+        typer.echo("The inventory is empty. Run `kapici scan` first.", err=True)
+        return
+    typer.echo(f"{'MAC':<18} {'LAST IP':<16} {'FIRST SEEN':<17} {'LAST SEEN':<17} NAME")
+    for d in known:
+        name = (d.alias or "") + (" (trusted)" if d.trusted else "")
+        typer.echo(
+            f"{d.mac:<18} {d.last_ip:<16} {_local(d.first_seen):<17} "
+            f"{_local(d.last_seen):<17} {name}".rstrip()
+        )
+
+
+@contextmanager
+def _open_store(db: Path | None) -> Iterator[sqlite3.Connection]:
+    """Open the inventory, turning database problems into a clean CLI error."""
+    path = db or store.default_db_path()
+    try:
+        conn = store.open_db(path)
+    except (OSError, sqlite3.Error, RuntimeError) as exc:
+        typer.echo(f"Error: cannot open the inventory at {path}: {exc}", err=True)
+        raise typer.Exit(code=4) from exc
+    try:
+        yield conn
+    finally:
+        conn.close()

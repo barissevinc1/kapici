@@ -4,7 +4,7 @@
 
 Kapici (from Turkish *kapıcı*, "doorkeeper") scans **your own** home network on a schedule, keeps an inventory of the devices it sees, and alerts you when a device it has never seen before joins.
 
-> **Status:** early development. `kapici scan` lists the devices on your network; the inventory and alerts are not there yet.
+> **Status:** early development. `kapici scan` lists the devices on your network and records them in an inventory; alerts are not there yet.
 
 ## Use it only on your own network
 
@@ -27,6 +27,8 @@ sudo kapici scan --network 192.168.1.0/24
 ```
 
 ARP scanning needs raw socket access, so for now `kapici scan` runs with `sudo`. A setup that runs without root, with only the `CAP_NET_RAW` capability, will come with the systemd service (planned for week 7). Avoid running `setcap` on your system-wide Python: that would give every Python script on the machine raw socket access.
+
+Each scan is saved to a local inventory (`~/.local/share/kapici/kapici.db`, readable only by you; with `sudo` it lives in root's home). The first scan that finds devices becomes your starting inventory and raises no alerts. After that, `kapici scan` marks devices as `NEW`, `BACK` (away for more than 24 hours) or `IP CHANGED`. Use `--no-save` to scan without recording anything, and `kapici devices` to list everything Kapici has seen. Individual sightings are deleted after 30 days.
 
 Kapici refuses public networks and anything larger than a /24 (use `--allow-large` for up to a /16).
 

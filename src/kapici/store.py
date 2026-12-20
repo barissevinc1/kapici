@@ -1,0 +1,242 @@
+"""Device inventory kept in a local SQLite database.
+
+The database holds personal data (MAC addresses, device names), so it is
+created with owner-only permissions and never leaves the machine.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+import sqlite3
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from kapici.scanner import Device
+
+SCHEMA_VERSION = 1
+
+# A known device that was away longer than this raises a "back" event.
+DEFAULT_BACK_AFTER = timedelta(hours=24)
+# Individual sightings older than this are deleted.
+DEFAULT_RETENTION = timedelta(days=30)
+
+_SCHEMA_V1 = """
+CREATE TABLE devices (
+    mac         TEXT PRIMARY KEY,
+    last_ip     TEXT NOT NULL,
+    vendor      TEXT,
+    hostname    TEXT,
+    alias       TEXT,
+    trusted     INTEGER NOT NULL DEFAULT 0,
+    random_mac  INTEGER NOT NULL DEFAULT 0,
+    first_seen  TEXT NOT NULL,
+    last_seen   TEXT NOT NULL
+);
+CREATE TABLE scans (
+    id           INTEGER PRIMARY KEY,
+    network      TEXT NOT NULL,
+    started_at   TEXT NOT NULL,
+    device_count INTEGER NOT NULL,
+    baseline     INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE sightings (
+    scan_id  INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
+    mac      TEXT NOT NULL REFERENCES devices(mac),
+    ip       TEXT NOT NULL,
+    seen_at  TEXT NOT NULL
+);
+CREATE INDEX sightings_seen_at ON sightings(seen_at);
+CREATE TABLE events (
+    id          INTEGER PRIMARY KEY,
+    type        TEXT NOT NULL CHECK (type IN ('new', 'back', 'ip_changed')),
+    mac         TEXT NOT NULL REFERENCES devices(mac),
+    ip          TEXT NOT NULL,
+    old_ip      TEXT,
+    created_at  TEXT NOT NULL,
+    notified    INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+# Index i holds the script that upgrades the schema from version i to i + 1.
+_MIGRATIONS = (_SCHEMA_V1,)
+
+
+@dataclass(frozen=True)
+class Event:
+    type: str
+    mac: str
+    ip: str
+    old_ip: str | None = None
+
+
+@dataclass(frozen=True)
+class ScanResult:
+    scan_id: int
+    baseline: bool
+    events: list[Event]
+
+
+@dataclass(frozen=True)
+class InventoryDevice:
+    mac: str
+    last_ip: str
+    alias: str | None
+    trusted: bool
+    first_seen: datetime
+    last_seen: datetime
+
+
+def default_db_path() -> Path:
+    """`$XDG_DATA_HOME/kapici/kapici.db`, i.e. `~/.local/share/kapici/kapici.db`."""
+    base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+    return Path(base) / "kapici" / "kapici.db"
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _ts(moment: datetime) -> str:
+    return moment.astimezone(UTC).isoformat(timespec="seconds")
+
+
+def _parse_ts(value: str) -> datetime:
+    return datetime.fromisoformat(value)
+
+
+def open_db(path: Path) -> sqlite3.Connection:
+    """Open (and create or upgrade) the inventory database at `path`."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not path.exists():
+        # Create the file owner-only before SQLite writes anything into it.
+        path.touch(mode=0o600)
+    os.chmod(path, 0o600)
+
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    migrate(conn, path)
+    return conn
+
+
+def backup_database(conn: sqlite3.Connection, dest: Path) -> Path:
+    """Write a consistent copy of the database to `dest` (owner-only)."""
+    dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    dest.touch(mode=0o600)
+    target = sqlite3.connect(dest)
+    try:
+        conn.backup(target)
+    finally:
+        target.close()
+    os.chmod(dest, 0o600)
+    return dest
+
+
+def migrate(conn: sqlite3.Connection, path: Path | None = None) -> None:
+    """Bring the schema up to SCHEMA_VERSION, backing up existing data first."""
+    current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if current > SCHEMA_VERSION:
+        raise RuntimeError(
+            f"Database schema v{current} is newer than this Kapici (v{SCHEMA_VERSION}). "
+            "Upgrade Kapici or restore a backup."
+        )
+    if current == SCHEMA_VERSION:
+        return
+    if current > 0 and path is not None:
+        stamp = _now().strftime("%Y%m%dT%H%M%SZ")
+        backup_database(conn, path.with_name(f"{path.name}.v{current}-{stamp}.bak"))
+    for version in range(current, SCHEMA_VERSION):
+        # One transaction per step: a failed upgrade leaves the old schema intact.
+        try:
+            conn.executescript(
+                f"BEGIN;\n{_MIGRATIONS[version]}\nPRAGMA user_version = {version + 1};\nCOMMIT;"
+            )
+        except sqlite3.Error:
+            conn.rollback()
+            raise
+
+
+def record_scan(
+    conn: sqlite3.Connection,
+    network: ipaddress.IPv4Network,
+    devices: Iterable[Device],
+    *,
+    now: datetime | None = None,
+    back_after: timedelta = DEFAULT_BACK_AFTER,
+    retention: timedelta = DEFAULT_RETENTION,
+) -> ScanResult:
+    """Store one scan and return what changed since the previous ones.
+
+    The first scan that finds devices is a baseline: they are learned without raising
+    "new" events, so a fresh install does not flood you with alerts.
+    """
+    moment = now or _now()
+    stamp = _ts(moment)
+    found = list(devices)
+    events: list[Event] = []
+
+    with conn:
+        # Until a device is known, every scan builds the starting inventory.
+        baseline = conn.execute("SELECT 1 FROM devices LIMIT 1").fetchone() is None
+        scan_id = conn.execute(
+            "INSERT INTO scans (network, started_at, device_count, baseline) VALUES (?, ?, ?, ?)",
+            (str(network), stamp, len(found), int(baseline)),
+        ).lastrowid
+        if scan_id is None:  # pragma: no cover - SQLite always returns a rowid here
+            raise RuntimeError("Could not record the scan.")
+
+        for device in found:
+            ip = str(device.ip)
+            row = conn.execute(
+                "SELECT last_ip, last_seen FROM devices WHERE mac = ?", (device.mac,)
+            ).fetchone()
+            if row is None:
+                conn.execute(
+                    "INSERT INTO devices (mac, last_ip, first_seen, last_seen) VALUES (?, ?, ?, ?)",
+                    (device.mac, ip, stamp, stamp),
+                )
+                if not baseline:
+                    events.append(Event("new", device.mac, ip))
+            else:
+                if moment - _parse_ts(row["last_seen"]) > back_after:
+                    events.append(Event("back", device.mac, ip))
+                if row["last_ip"] != ip:
+                    events.append(Event("ip_changed", device.mac, ip, old_ip=row["last_ip"]))
+                conn.execute(
+                    "UPDATE devices SET last_ip = ?, last_seen = ? WHERE mac = ?",
+                    (ip, stamp, device.mac),
+                )
+            conn.execute(
+                "INSERT INTO sightings (scan_id, mac, ip, seen_at) VALUES (?, ?, ?, ?)",
+                (scan_id, device.mac, ip, stamp),
+            )
+
+        conn.executemany(
+            "INSERT INTO events (type, mac, ip, old_ip, created_at) VALUES (?, ?, ?, ?, ?)",
+            [(e.type, e.mac, e.ip, e.old_ip, stamp) for e in events],
+        )
+        conn.execute("DELETE FROM sightings WHERE seen_at < ?", (_ts(moment - retention),))
+
+    return ScanResult(scan_id=scan_id, baseline=baseline, events=events)
+
+
+def list_devices(conn: sqlite3.Connection) -> list[InventoryDevice]:
+    """All known devices, most recently seen first."""
+    rows = conn.execute(
+        "SELECT mac, last_ip, alias, trusted, first_seen, last_seen FROM devices "
+        "ORDER BY last_seen DESC, mac"
+    ).fetchall()
+    return [
+        InventoryDevice(
+            mac=row["mac"],
+            last_ip=row["last_ip"],
+            alias=row["alias"],
+            trusted=bool(row["trusted"]),
+            first_seen=_parse_ts(row["first_seen"]),
+            last_seen=_parse_ts(row["last_seen"]),
+        )
+        for row in rows
+    ]
