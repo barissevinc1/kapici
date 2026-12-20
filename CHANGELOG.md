@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- Device details: manufacturer from Scapy's offline OUI database, hostname via reverse DNS (`--no-resolve` to turn off, 3-second limit per scan) and a flag for random (locally administered) MAC addresses. Shown by `kapici scan` and `kapici devices`, and stored in the inventory.
+- Hostnames are cleaned of control characters before they are printed or stored.
 - Device inventory in SQLite (`~/.local/share/kapici/kapici.db`, owner-only permissions) with schema versioning and an automatic backup before schema upgrades.
 - `kapici scan` saves each scan and marks devices as NEW, BACK or IP CHANGED; the first scan that finds devices is a silent baseline. `--no-save` skips recording.
 - `kapici devices` lists every known device.

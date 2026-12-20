@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from kapici import store
+from kapici.enrich import DeviceInfo
 from kapici.scanner import Device
 
 NET = ipaddress.IPv4Network("192.168.1.0/24")
@@ -121,3 +122,34 @@ def test_empty_first_scan_does_not_end_the_baseline(conn: sqlite3.Connection) ->
     )
     assert result.baseline
     assert result.events == []
+
+
+def test_details_are_stored_and_kept_when_missing_later(conn: sqlite3.Connection) -> None:
+    pi = dev("192.168.1.2", "b8:27:eb:12:34:56")
+    store.record_scan(
+        conn,
+        NET,
+        [pi],
+        now=T0,
+        info={pi.mac: DeviceInfo("Raspberry Pi Foundation", "pi.lan", False)},
+    )
+    # Next scan: DNS did not answer, so no hostname this time.
+    store.record_scan(
+        conn,
+        NET,
+        [pi],
+        now=T0 + timedelta(minutes=5),
+        info={pi.mac: DeviceInfo("Raspberry Pi Foundation", None, False)},
+    )
+    saved = store.list_devices(conn)[0]
+    assert (saved.vendor, saved.hostname, saved.random_mac) == (
+        "Raspberry Pi Foundation",
+        "pi.lan",
+        False,
+    )
+
+
+def test_random_mac_flag_is_stored(conn: sqlite3.Connection) -> None:
+    phone = dev("192.168.1.3", "da:a1:19:00:00:01")
+    store.record_scan(conn, NET, [phone], now=T0, info={phone.mac: DeviceInfo(None, None, True)})
+    assert store.list_devices(conn)[0].random_mac

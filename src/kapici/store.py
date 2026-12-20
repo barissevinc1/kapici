@@ -9,11 +9,12 @@ from __future__ import annotations
 import ipaddress
 import os
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from kapici.enrich import DeviceInfo
 from kapici.scanner import Device
 
 SCHEMA_VERSION = 1
@@ -83,6 +84,9 @@ class ScanResult:
 class InventoryDevice:
     mac: str
     last_ip: str
+    vendor: str | None
+    hostname: str | None
+    random_mac: bool
     alias: str | None
     trusted: bool
     first_seen: datetime
@@ -167,9 +171,11 @@ def record_scan(
     now: datetime | None = None,
     back_after: timedelta = DEFAULT_BACK_AFTER,
     retention: timedelta = DEFAULT_RETENTION,
+    info: Mapping[str, DeviceInfo] | None = None,
 ) -> ScanResult:
     """Store one scan and return what changed since the previous ones.
 
+    `info` holds optional details (vendor, hostname, random MAC) per MAC address.
     The first scan that finds devices is a baseline: they are learned without raising
     "new" events, so a fresh install does not flood you with alerts.
     """
@@ -190,13 +196,18 @@ def record_scan(
 
         for device in found:
             ip = str(device.ip)
+            details = (info or {}).get(device.mac)
+            vendor = details.vendor if details else None
+            hostname = details.hostname if details else None
+            random_mac = int(details.random_mac) if details else 0
             row = conn.execute(
                 "SELECT last_ip, last_seen FROM devices WHERE mac = ?", (device.mac,)
             ).fetchone()
             if row is None:
                 conn.execute(
-                    "INSERT INTO devices (mac, last_ip, first_seen, last_seen) VALUES (?, ?, ?, ?)",
-                    (device.mac, ip, stamp, stamp),
+                    "INSERT INTO devices (mac, last_ip, vendor, hostname, random_mac, "
+                    "first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (device.mac, ip, vendor, hostname, random_mac, stamp, stamp),
                 )
                 if not baseline:
                     events.append(Event("new", device.mac, ip))
@@ -205,9 +216,12 @@ def record_scan(
                     events.append(Event("back", device.mac, ip))
                 if row["last_ip"] != ip:
                     events.append(Event("ip_changed", device.mac, ip, old_ip=row["last_ip"]))
+                # Keep earlier details when this scan could not find them.
                 conn.execute(
-                    "UPDATE devices SET last_ip = ?, last_seen = ? WHERE mac = ?",
-                    (ip, stamp, device.mac),
+                    "UPDATE devices SET last_ip = ?, last_seen = ?, "
+                    "vendor = COALESCE(?, vendor), hostname = COALESCE(?, hostname), "
+                    "random_mac = CASE WHEN ? THEN ? ELSE random_mac END WHERE mac = ?",
+                    (ip, stamp, vendor, hostname, details is not None, random_mac, device.mac),
                 )
             conn.execute(
                 "INSERT INTO sightings (scan_id, mac, ip, seen_at) VALUES (?, ?, ?, ?)",
@@ -226,13 +240,17 @@ def record_scan(
 def list_devices(conn: sqlite3.Connection) -> list[InventoryDevice]:
     """All known devices, most recently seen first."""
     rows = conn.execute(
-        "SELECT mac, last_ip, alias, trusted, first_seen, last_seen FROM devices "
+        "SELECT mac, last_ip, vendor, hostname, random_mac, alias, trusted, "
+        "first_seen, last_seen FROM devices "
         "ORDER BY last_seen DESC, mac"
     ).fetchall()
     return [
         InventoryDevice(
             mac=row["mac"],
             last_ip=row["last_ip"],
+            vendor=row["vendor"],
+            hostname=row["hostname"],
+            random_mac=bool(row["random_mac"]),
             alias=row["alias"],
             trusted=bool(row["trusted"]),
             first_seen=_parse_ts(row["first_seen"]),

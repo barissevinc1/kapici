@@ -2,6 +2,8 @@ from pathlib import Path
 
 import pytest
 
+from kapici import enrich
+
 
 @pytest.fixture(autouse=True)
 def isolated_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -9,3 +11,9 @@ def isolated_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     data = tmp_path / "data"
     monkeypatch.setenv("XDG_DATA_HOME", str(data))
     return data
+
+
+@pytest.fixture(autouse=True)
+def no_real_dns(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never send reverse DNS queries; they pass their own resolver when needed."""
+    monkeypatch.setattr(enrich, "_reverse_dns", lambda ip: None)

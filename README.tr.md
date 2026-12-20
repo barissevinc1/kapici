@@ -30,6 +30,8 @@ ARP taraması ham soket erişimi ister, bu yüzden şimdilik `kapici scan` komut
 
 Her tarama yerel bir envantere kaydedilir (`~/.local/share/kapici/kapici.db`, yalnızca senin okuyabileceğin izinlerle; `sudo` ile çalışınca root'un ev dizininde durur). Cihaz bulan ilk tarama başlangıç envanteri olur ve uyarı üretmez. Sonrasında `kapici scan` cihazları `NEW` (yeni), `BACK` (24 saatten uzun süre yoktu) veya `IP CHANGED` (IP değişti) olarak işaretler. Hiçbir şey kaydetmeden taramak için `--no-save`, Kapıcı'nın gördüğü tüm cihazları listelemek için `kapici devices` kullanılır. Tek tek görülme kayıtları 30 gün sonra silinir.
 
+Kapıcı her cihaz için üreticiyi (Scapy ile gelen çevrimdışı OUI veritabanından) ve hostname'i de gösterir (ters DNS sorgusu, bilgisayarının zaten kullandığı DNS sunucusuna sorulur; `--no-resolve` ile kapatılır). Telefonlar ve dizüstü bilgisayarlar çoğu zaman rastgele "özel" MAC adresi kullanır: bunlar `(random MAC)` olarak işaretlenir ve adres değiştiğinde aynı cihaz yeniden `NEW` görünebilir.
+
 Kapıcı genel ağları ve /24'ten büyük ağları reddeder (/16'ya kadar izin vermek için `--allow-large`).
 
 ## Planlanan özellikler (v0.1)

@@ -14,7 +14,7 @@ from typing import Annotated
 
 import typer
 
-from kapici import __version__, scanner, store
+from kapici import __version__, enrich, scanner, store
 from kapici.network import NetworkDetectionError, UnsafeTargetError, validate_target
 
 DbOption = Annotated[
@@ -27,6 +27,15 @@ EVENT_LABELS = {"new": "NEW", "back": "BACK", "ip_changed": "IP CHANGED"}
 
 def _local(moment: datetime) -> str:
     return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def _fit(text: str, width: int) -> str:
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def _describe(vendor: str | None, hostname: str | None, random_mac: bool) -> str:
+    maker = "(random MAC)" if random_mac else (vendor or "")
+    return " ".join(part for part in (_fit(maker, 24), hostname or "") if part)
 
 
 app = typer.Typer(
@@ -60,6 +69,13 @@ def scan(
     save: Annotated[
         bool, typer.Option("--save/--no-save", help="Record the scan in the inventory.")
     ] = True,
+    resolve: Annotated[
+        bool,
+        typer.Option(
+            "--resolve/--no-resolve",
+            help="Look up hostnames with reverse DNS (asks your usual DNS server).",
+        ),
+    ] = True,
 ) -> None:
     """Scan your own local network with ARP and list the devices found."""
     try:
@@ -79,10 +95,11 @@ def scan(
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=3) from exc
 
+    info = enrich.enrich(devices, resolve=resolve)
     status: dict[str, str] = {}
     if save:
         with _open_store(db) as conn:
-            result = store.record_scan(conn, target, devices)
+            result = store.record_scan(conn, target, devices, info=info)
         for event in result.events:
             status.setdefault(event.mac, EVENT_LABELS[event.type])
         if result.baseline:
@@ -92,9 +109,12 @@ def scan(
                 err=True,
             )
 
-    typer.echo(f"{'IP':<16} {'MAC':<18} STATUS")
+    typer.echo(f"{'IP':<16} {'MAC':<18} {'STATUS':<11} DEVICE")
     for device in devices:
-        typer.echo(f"{device.ip!s:<16} {device.mac:<18} {status.get(device.mac, '')}".rstrip())
+        details = info[device.mac]
+        about = _describe(details.vendor, details.hostname, details.random_mac)
+        line = f"{device.ip!s:<16} {device.mac:<18} {status.get(device.mac, ''):<11} {about}"
+        typer.echo(line.rstrip())
     typer.echo(f"{len(devices)} device(s) found.", err=True)
 
 
@@ -106,12 +126,20 @@ def devices(db: DbOption = None) -> None:
     if not known:
         typer.echo("The inventory is empty. Run `kapici scan` first.", err=True)
         return
-    typer.echo(f"{'MAC':<18} {'LAST IP':<16} {'FIRST SEEN':<17} {'LAST SEEN':<17} NAME")
+    typer.echo(f"{'MAC':<18} {'LAST IP':<16} {'FIRST SEEN':<17} {'LAST SEEN':<17} DEVICE")
     for d in known:
-        name = (d.alias or "") + (" (trusted)" if d.trusted else "")
+        about = " ".join(
+            part
+            for part in (
+                d.alias or "",
+                "(trusted)" if d.trusted else "",
+                _describe(d.vendor, d.hostname, d.random_mac),
+            )
+            if part
+        )
         typer.echo(
             f"{d.mac:<18} {d.last_ip:<16} {_local(d.first_seen):<17} "
-            f"{_local(d.last_seen):<17} {name}".rstrip()
+            f"{_local(d.last_seen):<17} {about}".rstrip()
         )
 
 
