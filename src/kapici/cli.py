@@ -16,7 +16,7 @@ from typing import Annotated, TextIO
 
 import typer
 
-from kapici import __version__, enrich, scanner, store
+from kapici import __version__, config, enrich, notify, scanner, store
 from kapici.network import (
     HomeIdentity,
     NetworkDetectionError,
@@ -108,6 +108,13 @@ def scan(
             help="Look up hostnames with reverse DNS (asks your usual DNS server).",
         ),
     ] = True,
+    send_notifications: Annotated[
+        bool,
+        typer.Option(
+            "--notify/--no-notify",
+            help="Send a notification for new events, if notifications are set up.",
+        ),
+    ] = True,
 ) -> None:
     """Scan your own local network with ARP and list the devices found."""
     try:
@@ -164,6 +171,8 @@ def scan(
                     "Kapici will only scan this network from now on.",
                     err=True,
                 )
+            if send_notifications:
+                _notify_after_scan(conn)
         for event in result.events:
             status.setdefault(event.mac, EVENT_LABELS[event.type])
         if result.baseline:
@@ -205,6 +214,65 @@ def devices(db: DbOption = None) -> None:
             f"{d.mac:<18} {d.last_ip:<16} {_local(d.first_seen):<17} "
             f"{_local(d.last_seen):<17} {about}".rstrip()
         )
+
+
+def _notify_after_scan(conn: sqlite3.Connection) -> None:
+    """Send waiting events; a problem here is a warning, never a failed scan."""
+    try:
+        cfg = config.load_notify_config()
+        if cfg is None:
+            return
+        sent = notify.notify_pending(conn, cfg)
+    except (config.ConfigError, notify.NotifyError) as exc:
+        typer.echo(f"Warning: notification not sent: {exc}", err=True)
+        return
+    if sent:
+        typer.echo(f"Notification sent ({sent} device(s)).", err=True)
+
+
+notify_app = typer.Typer(help="Set up and test push notifications (ntfy).")
+app.add_typer(notify_app, name="notify")
+
+
+@notify_app.command("init")
+def notify_init() -> None:
+    """Create the notification settings with a new random topic on ntfy.sh."""
+    path = config.default_config_path()
+    try:
+        cfg = config.init_notify_config(path)
+    except config.ConfigError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=6) from exc
+    typer.echo(f"Notification settings written to {path}")
+    typer.echo(f"Server: {cfg.server}")
+    typer.echo(f"Topic:  {cfg.topic}")
+    typer.echo(
+        "In the ntfy phone app, add a subscription with this server and topic.\n"
+        "Keep the topic private: on a public server anyone who knows it can read your "
+        "notifications.\nThen run `kapici notify test`."
+    )
+
+
+@notify_app.command("test")
+def notify_test() -> None:
+    """Send one test notification with the current settings."""
+    try:
+        cfg = config.load_notify_config()
+    except config.ConfigError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=6) from exc
+    if cfg is None:
+        typer.echo("Error: notifications are not set up. Run `kapici notify init`.", err=True)
+        raise typer.Exit(code=6)
+    message = notify.Message(
+        "Kapici test", "If you can read this, Kapici notifications work.", "white_check_mark"
+    )
+    try:
+        notify.send(cfg, message)
+    except notify.NotifyError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=6) from exc
+    typer.echo(f"Test notification sent to {cfg.server}/{cfg.topic}.")
 
 
 home_app = typer.Typer(

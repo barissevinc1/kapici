@@ -348,3 +348,143 @@ def test_non_wrapper_streams_are_left_alone() -> None:
 def test_no_args_still_shows_help() -> None:
     result = runner.invoke(app, [])
     assert "Usage" in result.output
+
+
+class Posts:
+    """Records what would have been sent to ntfy."""
+
+    def __init__(self, fail: Exception | None = None) -> None:
+        self.calls: list[tuple[str, bytes, Any]] = []
+        self.fail = fail
+
+    def __call__(self, url: str, body: bytes, headers: Any, timeout: float) -> None:
+        self.calls.append((url, body, headers))
+        if self.fail:
+            raise self.fail
+
+
+TWO = ONE + [scanner.Device(ipaddress.IPv4Address("192.168.1.6"), "aa:bb:cc:dd:ee:02")]
+
+
+def _scan_twice(monkeypatch: pytest.MonkeyPatch, *extra: str) -> Any:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: TWO)
+    return runner.invoke(app, ["scan", "-n", "192.168.1.0/24", *extra])
+
+
+def test_scan_without_config_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The autouse no_real_http fixture raises if anything is sent.
+    assert _scan_twice(monkeypatch).exit_code == 0
+
+
+def test_baseline_scan_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config, notify
+
+    config.init_notify_config()
+    posts = Posts()
+    monkeypatch.setattr(notify, "_http_post", posts)
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    assert posts.calls == []
+
+
+def test_new_device_triggers_one_notification(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config, notify
+
+    cfg = config.init_notify_config()
+    posts = Posts()
+    monkeypatch.setattr(notify, "_http_post", posts)
+    result = _scan_twice(monkeypatch)
+    assert result.exit_code == 0
+    assert len(posts.calls) == 1
+    url, body, _headers = posts.calls[0]
+    assert url == f"https://ntfy.sh/{cfg.topic}"
+    assert "192.168.1.6" in body.decode()
+    assert "Notification sent (1 device(s))." in result.output
+    assert cfg.topic not in result.output
+
+
+def test_failed_notification_is_retried_next_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config, notify
+
+    config.init_notify_config()
+    monkeypatch.setattr(notify, "_http_post", Posts(fail=notify.NotifyError("timed out")))
+    result = _scan_twice(monkeypatch)
+    assert result.exit_code == 0
+    assert "Warning: notification not sent: timed out" in result.output
+    posts = Posts()
+    monkeypatch.setattr(notify, "_http_post", posts)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    assert len(posts.calls) == 1
+    assert "192.168.1.6" in posts.calls[0][1].decode()
+
+
+def test_no_notify_flag_skips(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config
+
+    config.init_notify_config()
+    assert _scan_twice(monkeypatch, "--no-notify").exit_code == 0
+
+
+def test_scan_with_broken_config_still_saves(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config
+
+    path = config.default_config_path()
+    path.parent.mkdir(parents=True)
+    path.write_text("[notify\n")
+    result = _scan_twice(monkeypatch)
+    assert result.exit_code == 0
+    assert "Warning: notification not sent" in result.output
+    assert "aa:bb:cc:dd:ee:02" in runner.invoke(app, ["devices"]).output
+
+
+def test_notify_init_then_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config, notify
+
+    init = runner.invoke(app, ["notify", "init"])
+    assert init.exit_code == 0
+    cfg = config.load_notify_config()
+    assert cfg is not None
+    assert cfg.topic in init.output
+    posts = Posts()
+    monkeypatch.setattr(notify, "_http_post", posts)
+    result = runner.invoke(app, ["notify", "test"])
+    assert result.exit_code == 0
+    assert posts.calls[0][0] == f"https://ntfy.sh/{cfg.topic}"
+    assert "Test notification sent" in result.output
+
+
+def test_notify_init_twice_fails_cleanly() -> None:
+    assert runner.invoke(app, ["notify", "init"]).exit_code == 0
+    again = runner.invoke(app, ["notify", "init"])
+    assert again.exit_code == 6
+    assert "already" in again.output
+
+
+def test_notify_test_without_config() -> None:
+    result = runner.invoke(app, ["notify", "test"])
+    assert result.exit_code == 6
+    assert "kapici notify init" in result.output
+
+
+def test_notify_test_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config, notify
+
+    config.init_notify_config()
+    monkeypatch.setattr(notify, "_http_post", Posts(fail=notify.NotifyError("HTTP 403")))
+    result = runner.invoke(app, ["notify", "test"])
+    assert result.exit_code == 6
+    assert "HTTP 403" in result.output
+
+
+def test_token_never_printed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config, notify
+
+    config.init_notify_config()
+    monkeypatch.setenv("KAPICI_NTFY_TOKEN", "tk_supersecret")
+    posts = Posts(fail=notify.NotifyError("HTTP 401"))
+    monkeypatch.setattr(notify, "_http_post", posts)
+    outputs = [_scan_twice(monkeypatch).output, runner.invoke(app, ["notify", "test"]).output]
+    assert posts.calls  # the token was used
+    assert all("tk_supersecret" not in out for out in outputs)
