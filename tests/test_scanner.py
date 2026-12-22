@@ -56,3 +56,68 @@ def test_detect_local_network_reads_real_routing_table() -> None:
         return
     assert isinstance(network, ipaddress.IPv4Network)
     assert iface
+
+
+GW_ROUTE = ("eth0", "192.168.1.10", "192.168.1.1")
+
+
+@pytest.fixture
+def fake_route(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    import scapy.route  # noqa: F401  (populates conf.route)
+    from scapy.config import conf
+
+    state: dict[str, Any] = {"route": GW_ROUTE}
+    monkeypatch.setattr(conf.route, "route", lambda dst, **kw: state["route"])
+    return state
+
+
+def test_probe_gateway_returns_lowercase_mac(
+    monkeypatch: pytest.MonkeyPatch, fake_route: dict[str, Any]
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_srp1(packet: Any, **kwargs: Any) -> Any:
+        seen["pdst"] = packet.pdst
+        seen.update(kwargs)
+        return SimpleNamespace(hwsrc="AA:BB:CC:DD:EE:FF")
+
+    monkeypatch.setattr(scapy.sendrecv, "srp1", fake_srp1)
+    gateway = scanner.probe_gateway(timeout=1)
+    assert gateway == scanner.Gateway(ipaddress.IPv4Address("192.168.1.1"), "aa:bb:cc:dd:ee:ff")
+    assert seen["pdst"] == "192.168.1.1"
+    assert seen["iface"] == "eth0"
+
+
+def test_probe_gateway_without_default_route(
+    monkeypatch: pytest.MonkeyPatch, fake_route: dict[str, Any]
+) -> None:
+    from kapici.network import NetworkDetectionError
+
+    def must_not_send(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("no packet without a gateway")
+
+    fake_route["route"] = ("lo", "0.0.0.0", "0.0.0.0")
+    monkeypatch.setattr(scapy.sendrecv, "srp1", must_not_send)
+    with pytest.raises(NetworkDetectionError):
+        scanner.probe_gateway()
+
+
+def test_probe_gateway_no_answer(
+    monkeypatch: pytest.MonkeyPatch, fake_route: dict[str, Any]
+) -> None:
+    from kapici.network import NetworkDetectionError
+
+    monkeypatch.setattr(scapy.sendrecv, "srp1", lambda *a, **k: None)
+    with pytest.raises(NetworkDetectionError):
+        scanner.probe_gateway()
+
+
+def test_probe_gateway_needs_privileges(
+    monkeypatch: pytest.MonkeyPatch, fake_route: dict[str, Any]
+) -> None:
+    def fake_srp1(*args: Any, **kwargs: Any) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(scapy.sendrecv, "srp1", fake_srp1)
+    with pytest.raises(scanner.ScanPermissionError):
+        scanner.probe_gateway()
