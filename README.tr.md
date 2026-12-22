@@ -4,7 +4,7 @@
 
 Kapıcı, **kendi** ev ağınızdaki cihazları düzenli olarak tarar, bir envanter tutar ve daha önce görülmemiş bir cihaz bağlandığında sizi uyarır.
 
-> **Durum:** Geliştirme aşamasında. `kapici scan` ağındaki cihazları listeliyor ve envantere kaydediyor; uyarılar henüz yok.
+> **Durum:** Geliştirme aşamasında. `kapici scan` ağındaki cihazları listeliyor ve envantere kaydediyor, yeni bir cihaz bağlandığında telefonunuza bildirim de gönderebiliyor ([docs/tr/bildirimler.md](docs/tr/bildirimler.md)). Zamanlanmış tarama henüz yok.
 
 ## Yalnızca kendi ağınızda kullanın
 
@@ -38,11 +38,13 @@ Kapıcı genel ağları ve /24'ten büyük ağları reddeder (/16'ya kadar izin 
 
 Kapıcı ayrıca ev ağınıza kilitlidir. Kaydedilen ilk tarama ağı ve modeminizin IP ile MAC adresini kaydeder. Bundan sonra Kapıcı başka bir ağdayken (kafe, iş yeri) hiçbir şey taramaz: bir mesajla ve 5 çıkış koduyla durur. Bu özellikle dizüstü bilgisayarda önemlidir, çünkü zamanlanmış tarama aksi halde bulunduğunuz ağı tarardı. Kayıtlı ev ağını `kapici home` gösterir. Modeminizi değiştirirseniz `kapici home forget` çalıştırıp yeniden tarayın; cihaz envanteriniz korunur.
 
+Yeni bir cihaz bağlandığında telefonunuza bildirim almak için `kapici notify init` çalıştırın ve [docs/tr/bildirimler.md](docs/tr/bildirimler.md) rehberini izleyin.
+
 ## Planlanan özellikler (v0.1)
 
 - Yerel alt ağda ARP taraması
 - Cihaz envanteri (MAC, IP, üretici, ilk/son görülme) SQLite'ta
-- Yeni cihaz bağlanınca ntfy ile bildirim
+- Yeni cihaz bağlanınca ntfy ile bildirim (hazır)
 - Tanıdık cihazlara takma ad verme
 - CSV/JSON dışa aktarma ve yedekleme
 - İngilizce ve Türkçe arayüz

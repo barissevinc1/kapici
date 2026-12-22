@@ -4,7 +4,7 @@
 
 Kapici (from Turkish *kapıcı*, "doorkeeper") scans **your own** home network on a schedule, keeps an inventory of the devices it sees, and alerts you when a device it has never seen before joins.
 
-> **Status:** early development. `kapici scan` lists the devices on your network and records them in an inventory; alerts are not there yet.
+> **Status:** early development. `kapici scan` lists the devices on your network and records them in an inventory, and it can send a push notification when a new device joins (see [docs/notifications.md](docs/notifications.md)). Scheduled scans are not there yet.
 
 ## Use it only on your own network
 
@@ -38,11 +38,13 @@ Kapici refuses public networks and anything larger than a /24 (use `--allow-larg
 
 Kapici is also locked to your home network. The first saved scan records the network and your router's IP and MAC address. After that, Kapici scans nothing when it is on a different network (a café, an office): it stops with a message and exit code 5. This matters on a laptop, where a scheduled scan would otherwise sweep whatever network you are on. `kapici home` shows the recorded home network. If you replace your router, run `kapici home forget` and scan again; your device inventory is kept.
 
+To get a push notification on your phone when a new device joins, run `kapici notify init` and follow [docs/notifications.md](docs/notifications.md).
+
 ## Planned features (v0.1)
 
 - ARP scan of the local subnet
 - Device inventory (MAC, IP, vendor, first/last seen) in SQLite
-- Notification via ntfy when a new device joins
+- Notification via ntfy when a new device joins (available)
 - Friendly names for known devices
 - CSV/JSON export and backups
 - English and Turkish user interface
