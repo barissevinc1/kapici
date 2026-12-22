@@ -15,7 +15,14 @@ from typing import Annotated
 import typer
 
 from kapici import __version__, enrich, scanner, store
-from kapici.network import NetworkDetectionError, UnsafeTargetError, validate_target
+from kapici.network import (
+    HomeIdentity,
+    NetworkDetectionError,
+    NotHomeError,
+    UnsafeTargetError,
+    check_home,
+    validate_target,
+)
 
 DbOption = Annotated[
     Path | None,
@@ -88,6 +95,31 @@ def scan(
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=2) from exc
 
+    try:
+        gateway = scanner.probe_gateway(timeout=timeout)
+    except NetworkDetectionError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    except scanner.ScanPermissionError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=3) from exc
+    if interface is not None and interface != gateway.iface:
+        # The router was checked on gateway.iface; another interface may be another network.
+        typer.echo(
+            f"Error: the home check ran on {gateway.iface}, so Kapici will not scan on "
+            f"{interface}. Leave out --interface, or use {gateway.iface}.",
+            err=True,
+        )
+        raise typer.Exit(code=5)
+    here = HomeIdentity(target, gateway.ip, gateway.mac)
+
+    home = _read_home(db, create=save)
+    try:
+        check_home(home.identity if home else None, here)
+    except NotHomeError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=5) from exc
+
     typer.echo(f"Scanning {target} ...", err=True)
     try:
         devices = scanner.arp_scan(target, iface=interface, timeout=timeout)
@@ -100,6 +132,13 @@ def scan(
     if save:
         with _open_store(db) as conn:
             result = store.record_scan(conn, target, devices, info=info)
+            if home is None:
+                store.set_home(conn, here)
+                typer.echo(
+                    f"Home network saved: {target}, router {gateway.ip} ({gateway.mac}).\n"
+                    "Kapici will only scan this network from now on.",
+                    err=True,
+                )
         for event in result.events:
             status.setdefault(event.mac, EVENT_LABELS[event.type])
         if result.baseline:
@@ -141,6 +180,53 @@ def devices(db: DbOption = None) -> None:
             f"{d.mac:<18} {d.last_ip:<16} {_local(d.first_seen):<17} "
             f"{_local(d.last_seen):<17} {about}".rstrip()
         )
+
+
+home_app = typer.Typer(
+    help="Show or forget the home network Kapici is locked to.",
+    invoke_without_command=True,
+)
+app.add_typer(home_app, name="home")
+
+
+@home_app.callback()
+def home_show(ctx: typer.Context, db: DbOption = None) -> None:
+    """Show the recorded home network."""
+    if ctx.invoked_subcommand is not None:
+        return
+    home = _read_home(db, create=False)
+    if home is None:
+        typer.echo("No home network is recorded. The next saved scan records it.", err=True)
+        return
+    i = home.identity
+    typer.echo(f"Home network: {i.network}, router {i.gateway_ip} ({i.gateway_mac}).")
+    typer.echo(f"Recorded: {_local(home.recorded_at)}")
+
+
+@home_app.command("forget")
+def home_forget(
+    db: DbOption = None,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation.")] = False,
+) -> None:
+    """Forget the home network; the next saved scan records it again. Devices are kept."""
+    if _read_home(db, create=False) is None:
+        typer.echo("No home network is recorded.")
+        return
+    if not yes and not typer.confirm("Forget the home network?"):
+        typer.echo("Nothing changed.")
+        return
+    with _open_store(db) as conn:
+        store.forget_home(conn)
+    typer.echo("Home network forgotten. The next saved scan records it again.")
+
+
+def _read_home(db: Path | None, *, create: bool) -> store.Home | None:
+    """The recorded home, if any. Without `create`, a missing database is not created."""
+    path = db or store.default_db_path()
+    if not create and not path.exists():
+        return None
+    with _open_store(path) as conn:
+        return store.get_home(conn)
 
 
 @contextmanager

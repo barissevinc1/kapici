@@ -15,9 +15,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from kapici.enrich import DeviceInfo
+from kapici.network import HomeIdentity
 from kapici.scanner import Device
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # A known device that was away longer than this raises a "back" event.
 DEFAULT_BACK_AFTER = timedelta(hours=24)
@@ -61,8 +62,19 @@ CREATE TABLE events (
 );
 """
 
+# v2: the network Kapici is allowed to scan (one row at most).
+_SCHEMA_V2 = """
+CREATE TABLE home (
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    network      TEXT NOT NULL,
+    gateway_ip   TEXT NOT NULL,
+    gateway_mac  TEXT NOT NULL,
+    recorded_at  TEXT NOT NULL
+);
+"""
+
 # Index i holds the script that upgrades the schema from version i to i + 1.
-_MIGRATIONS = (_SCHEMA_V1,)
+_MIGRATIONS = (_SCHEMA_V1, _SCHEMA_V2)
 
 
 @dataclass(frozen=True)
@@ -78,6 +90,12 @@ class ScanResult:
     scan_id: int
     baseline: bool
     events: list[Event]
+
+
+@dataclass(frozen=True)
+class Home:
+    identity: HomeIdentity
+    recorded_at: datetime
 
 
 @dataclass(frozen=True)
@@ -258,3 +276,39 @@ def list_devices(conn: sqlite3.Connection) -> list[InventoryDevice]:
         )
         for row in rows
     ]
+
+
+def get_home(conn: sqlite3.Connection) -> Home | None:
+    """The recorded home network, or None before the first saved scan."""
+    row = conn.execute(
+        "SELECT network, gateway_ip, gateway_mac, recorded_at FROM home WHERE id = 1"
+    ).fetchone()
+    if row is None:
+        return None
+    identity = HomeIdentity(
+        network=ipaddress.IPv4Network(row["network"]),
+        gateway_ip=ipaddress.IPv4Address(row["gateway_ip"]),
+        gateway_mac=row["gateway_mac"],
+    )
+    return Home(identity=identity, recorded_at=_parse_ts(row["recorded_at"]))
+
+
+def set_home(
+    conn: sqlite3.Connection, identity: HomeIdentity, *, now: datetime | None = None
+) -> Home:
+    """Record `identity` as the home network, replacing any earlier one."""
+    moment = now or _now()
+    stored = HomeIdentity(identity.network, identity.gateway_ip, identity.gateway_mac.lower())
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO home (id, network, gateway_ip, gateway_mac, recorded_at) "
+            "VALUES (1, ?, ?, ?, ?)",
+            (str(stored.network), str(stored.gateway_ip), stored.gateway_mac, _ts(moment)),
+        )
+    return Home(identity=stored, recorded_at=moment)
+
+
+def forget_home(conn: sqlite3.Connection) -> bool:
+    """Clear the recorded home network. The inventory is kept."""
+    with conn:
+        return conn.execute("DELETE FROM home").rowcount > 0

@@ -9,11 +9,17 @@ from __future__ import annotations
 import ipaddress
 from dataclasses import dataclass
 
-from kapici.network import pick_local_network
+from kapici.network import NetworkDetectionError, pick_local_network
 
 DEFAULT_TIMEOUT = 2.0
 # Pause between ARP requests, so a scan never floods the network.
 DEFAULT_INTER = 0.005
+
+
+_PERMISSION_HINT = (
+    "ARP scanning needs raw socket access. Run with sudo, or grant only "
+    "CAP_NET_RAW to the Python interpreter (see docs)."
+)
 
 
 class ScanPermissionError(PermissionError):
@@ -24,6 +30,40 @@ class ScanPermissionError(PermissionError):
 class Device:
     ip: ipaddress.IPv4Address
     mac: str
+
+
+@dataclass(frozen=True)
+class Gateway:
+    ip: ipaddress.IPv4Address
+    mac: str
+    iface: str  # the interface the router answered on
+
+
+def probe_gateway(*, timeout: float = DEFAULT_TIMEOUT) -> Gateway:
+    """Find the default gateway and ask its MAC address with a single ARP request.
+
+    This is the same request the operating system sends on any network; it is not a sweep.
+    """
+    import scapy.route  # noqa: F401  (populates conf.route)
+    from scapy.config import conf
+    from scapy.layers.l2 import ARP, Ether
+    from scapy.sendrecv import srp1
+
+    # "0.0.0.0" asks for the default route here; nothing is bound to it.
+    iface, _source_ip, gateway_ip = conf.route.route("0.0.0.0")  # noqa: S104
+    if not gateway_ip or gateway_ip == "0.0.0.0":  # noqa: S104
+        raise NetworkDetectionError("No default gateway found, so the home network is unknown.")
+
+    packet = Ether(dst="ff:ff:ff:ff:ff:ff") / ARP(pdst=str(gateway_ip))
+    try:
+        reply = srp1(packet, iface=str(iface), timeout=timeout, verbose=False)
+    except PermissionError as exc:
+        raise ScanPermissionError(_PERMISSION_HINT) from exc
+    if reply is None:
+        raise NetworkDetectionError(f"The router at {gateway_ip} did not answer.")
+    return Gateway(
+        ip=ipaddress.IPv4Address(gateway_ip), mac=str(reply.hwsrc).lower(), iface=str(iface)
+    )
 
 
 def detect_local_network() -> tuple[ipaddress.IPv4Network, str]:
@@ -57,10 +97,7 @@ def arp_scan(
             packet, iface=iface, timeout=timeout, inter=inter, verbose=False
         )
     except PermissionError as exc:
-        raise ScanPermissionError(
-            "ARP scanning needs raw socket access. Run with sudo, or grant only "
-            "CAP_NET_RAW to the Python interpreter (see docs)."
-        ) from exc
+        raise ScanPermissionError(_PERMISSION_HINT) from exc
 
     devices = {
         Device(ip=ipaddress.IPv4Address(reply.psrc), mac=str(reply.hwsrc).lower())

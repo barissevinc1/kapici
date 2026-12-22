@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 # RFC 1918 private ranges. `ipaddress.is_private` is deliberately not used:
 # it also accepts loopback, link-local, CGNAT-adjacent and documentation ranges.
@@ -33,6 +34,39 @@ class UnsafeTargetError(ValueError):
 
 class NetworkDetectionError(RuntimeError):
     """The local network could not be determined automatically."""
+
+
+class NotHomeError(Exception):
+    """The machine is not on the network recorded as home."""
+
+
+@dataclass(frozen=True)
+class HomeIdentity:
+    """What makes a network "home": the scanned network plus its router's IP and MAC.
+
+    The network alone is not enough: most home and café routers use 192.168.1.0/24.
+    """
+
+    network: ipaddress.IPv4Network
+    gateway_ip: ipaddress.IPv4Address
+    gateway_mac: str
+
+
+def check_home(expected: HomeIdentity | None, actual: HomeIdentity) -> None:
+    """Raise NotHomeError unless `actual` is the recorded home (or none is recorded yet)."""
+    if expected is None:
+        return
+    if (
+        actual.network == expected.network
+        and actual.gateway_ip == expected.gateway_ip
+        and actual.gateway_mac.lower() == expected.gateway_mac.lower()
+    ):
+        return
+    raise NotHomeError(
+        f"Not on your home network (router {actual.gateway_ip} / {actual.gateway_mac.lower()}), "
+        "so nothing was scanned. If your router changed, run `kapici home forget` "
+        "and scan again."
+    )
 
 
 def validate_target(cidr: str, *, allow_large: bool = False) -> ipaddress.IPv4Network:
