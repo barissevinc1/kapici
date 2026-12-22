@@ -254,3 +254,14 @@ def test_different_adapters_are_different(fake_adapters: None) -> None:
 
 def test_unknown_interface_is_not_same(fake_adapters: None) -> None:
     assert not scanner.same_interface("nope", "Wi-Fi")
+
+
+def test_windows_oserror_keeps_original_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Wi-Fi dropping mid-scan is not an Npcap problem; the real reason must stay visible.
+    def fake_srp(*args: Any, **kwargs: Any) -> None:
+        raise OSError(22, "Error opening adapter: the device is not ready")
+
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    monkeypatch.setattr(scapy.sendrecv, "srp", fake_srp)
+    with pytest.raises(scanner.ScanPermissionError, match="device is not ready"):
+        scanner.arp_scan(NET)

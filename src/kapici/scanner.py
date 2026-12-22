@@ -56,7 +56,8 @@ def _send_guard() -> Iterator[None]:
     except OSError as exc:
         # Npcap in admin-only mode fails to open the adapter with a plain OSError.
         if system.is_windows():
-            raise ScanPermissionError(permission_hint()) from exc
+            # Could also be an adapter that just went away, so keep the real reason visible.
+            raise ScanPermissionError(f"{permission_hint()} (Npcap said: {exc})") from exc
         raise
 
 
