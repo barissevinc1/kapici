@@ -28,3 +28,14 @@ def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("APPDATA", str(config))  # the Windows equivalent
     monkeypatch.delenv("KAPICI_NTFY_TOKEN", raising=False)
     return config
+
+
+@pytest.fixture(autouse=True)
+def no_real_http(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never reach a real ntfy server; they pass their own sender when needed."""
+    from kapici import notify
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("no real HTTP in tests")
+
+    monkeypatch.setattr(notify, "_http_post", refuse)
