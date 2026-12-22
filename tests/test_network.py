@@ -1,10 +1,15 @@
 import ipaddress
+from dataclasses import replace
+from ipaddress import IPv4Address, IPv4Network
 
 import pytest
 
 from kapici.network import (
+    HomeIdentity,
     NetworkDetectionError,
+    NotHomeError,
     UnsafeTargetError,
+    check_home,
     pick_local_network,
     validate_target,
 )
@@ -66,3 +71,36 @@ def test_pick_local_network_uses_interface_subnet() -> None:
 def test_pick_local_network_fails_clearly() -> None:
     with pytest.raises(NetworkDetectionError, match="--network"):
         pick_local_network(ROUTES, "eth0", "10.0.0.5")
+
+
+HOME = HomeIdentity(IPv4Network("192.168.1.0/24"), IPv4Address("192.168.1.1"), "aa:bb:cc:dd:ee:ff")
+
+
+def test_check_home_passes_without_recorded_home() -> None:
+    check_home(None, HOME)
+
+
+def test_check_home_passes_on_match() -> None:
+    check_home(HOME, HOME)
+
+
+def test_check_home_ignores_mac_case() -> None:
+    check_home(HOME, replace(HOME, gateway_mac="AA:BB:CC:DD:EE:FF"))
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        replace(HOME, gateway_mac="11:22:33:44:55:66"),
+        replace(HOME, gateway_ip=IPv4Address("192.168.1.254")),
+        replace(HOME, network=IPv4Network("192.168.2.0/24")),
+    ],
+)
+def test_check_home_blocks_other_networks(other: HomeIdentity) -> None:
+    with pytest.raises(NotHomeError) as exc:
+        check_home(HOME, other)
+    msg = str(exc.value)
+    assert "Not on your home network" in msg
+    assert str(other.gateway_ip) in msg
+    assert other.gateway_mac.lower() in msg
+    assert "kapici home forget" in msg
