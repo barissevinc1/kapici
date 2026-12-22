@@ -1,0 +1,183 @@
+"""The optional config file, for now only the `[notify]` section.
+
+Notifications are off unless the file has a `[notify]` section. The topic works like a
+password on a public ntfy server, and a token is a password, so neither is ever put in an
+error message.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal, cast
+from urllib.parse import urlsplit
+
+from kapici import system
+
+DEFAULT_SERVER = "https://ntfy.sh"
+TOKEN_ENV = "KAPICI_NTFY_TOKEN"  # noqa: S105  (the variable name, not a secret)
+EVENT_TYPES = frozenset({"new", "back", "ip_changed"})
+DETAILS = ("minimal", "full")
+_TOPIC = re.compile(r"[-_A-Za-z0-9]{1,64}")
+_TOPIC_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+Detail = Literal["minimal", "full"]
+
+
+class ConfigError(ValueError):
+    """The config file cannot be used as it is."""
+
+
+@dataclass(frozen=True)
+class NotifyConfig:
+    server: str
+    topic: str
+    token: str | None = field(repr=False)
+    detail: Detail
+    events: frozenset[str]
+    allow_http: bool
+
+
+def default_config_path() -> Path:
+    """Linux: `$XDG_CONFIG_HOME/kapici/config.toml`; Windows: `%APPDATA%\\kapici\\config.toml`."""
+    if system.is_windows():
+        base = os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming"
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base) / "kapici" / "config.toml"
+
+
+def generate_topic() -> str:
+    """A topic nobody can guess: on a public server, knowing it is enough to read along."""
+    return "kapici-" + "".join(secrets.choice(_TOPIC_ALPHABET) for _ in range(24))
+
+
+def _read(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+    except OSError as exc:
+        raise ConfigError(f"Cannot read {path}: {exc.strerror}") from exc
+
+
+def load_notify_config(
+    path: Path | None = None, env: Mapping[str, str] | None = None
+) -> NotifyConfig | None:
+    """Read and check the `[notify]` section; None when notifications are not set up."""
+    path = path or default_config_path()
+    env = os.environ if env is None else env
+    data = _read(path)
+    if data is None or "notify" not in data:
+        return None
+    section = data["notify"]
+    if not isinstance(section, dict):
+        raise ConfigError(f"[notify] in {path} must be a section.")
+
+    topic = section.get("topic")
+    if not isinstance(topic, str) or not _TOPIC.fullmatch(topic):
+        raise ConfigError(
+            f"[notify] topic in {path} must be 1-64 letters, digits, '-' or '_'. "
+            "Run `kapici notify init` to generate one."
+        )
+
+    file_token = section.get("token")
+    if file_token is not None and not isinstance(file_token, str):
+        raise ConfigError(f"[notify] token in {path} must be a string.")
+    if file_token and not system.is_windows() and path.stat().st_mode & 0o077:
+        raise ConfigError(
+            f"{path} holds a token but other users can read it. Run `chmod 600 {path}`, "
+            f"or remove the token from the file and set {TOKEN_ENV} instead."
+        )
+    token = env.get(TOKEN_ENV) or file_token or None
+
+    allow_http = section.get("allow_http", False)
+    if not isinstance(allow_http, bool):
+        raise ConfigError(f"[notify] allow_http in {path} must be true or false.")
+    server = _check_server(section.get("server", DEFAULT_SERVER), path, allow_http, token)
+
+    detail = section.get("detail", "minimal")
+    if detail not in DETAILS:
+        raise ConfigError(f'[notify] detail in {path} must be "minimal" or "full".')
+
+    events = section.get("events", ["new"])
+    if (
+        not isinstance(events, list)
+        or not events
+        or not all(isinstance(e, str) and e in EVENT_TYPES for e in events)
+    ):
+        raise ConfigError(
+            f'[notify] events in {path} must be a list of "new", "back" and "ip_changed".'
+        )
+
+    return NotifyConfig(
+        server=server,
+        topic=topic,
+        token=token,
+        detail=cast(Detail, detail),
+        events=frozenset(events),
+        allow_http=allow_http,
+    )
+
+
+def _check_server(value: object, path: Path, allow_http: bool, token: str | None) -> str:
+    if not isinstance(value, str):
+        raise ConfigError(f"[notify] server in {path} must be a URL.")
+    server = value.rstrip("/")
+    parts = urlsplit(server)
+    if parts.scheme not in ("https", "http") or not parts.netloc:
+        raise ConfigError(f"[notify] server in {path} must be an https:// URL.")
+    if parts.scheme == "http":
+        if token is not None:
+            raise ConfigError(
+                f"[notify] server in {path} uses plain http://, which is never used with a "
+                "token: the token would travel unencrypted. Use https://."
+            )
+        if not allow_http:
+            raise ConfigError(
+                f"[notify] server in {path} must start with https:// "
+                "(set allow_http = true to allow http:// without a token)."
+            )
+    return server
+
+
+def init_notify_config(path: Path | None = None) -> NotifyConfig:
+    """Add a `[notify]` section with a fresh random topic, creating the file if needed."""
+    path = path or default_config_path()
+    existing = _read(path)
+    if existing is not None and "notify" in existing:
+        raise ConfigError(f"{path} already has a [notify] section; edit it there.")
+
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not path.exists():
+        path.touch(mode=0o600)
+    os.chmod(path, 0o600)
+
+    current = path.read_text(encoding="utf-8")
+    prefix = (
+        ""
+        if not current or current.endswith("\n\n")
+        else ("\n" if current.endswith("\n") else "\n\n")
+    )
+    section = (
+        "[notify]\n"
+        f'server = "{DEFAULT_SERVER}"\n'
+        f'topic = "{generate_topic()}"\n'
+        f'# token = "tk_..."   # optional; or set {TOKEN_ENV}\n'
+        'detail = "minimal"      # "minimal" (IP + vendor) or "full" (+ hostname, MAC)\n'
+        'events = ["new"]        # any of "new", "back", "ip_changed"\n'
+    )
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(prefix + section)
+
+    created = load_notify_config(path)
+    if created is None:  # pragma: no cover - we just wrote the section
+        raise ConfigError(f"Could not write the [notify] section to {path}.")
+    return created

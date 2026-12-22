@@ -18,3 +18,13 @@ def isolated_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def no_real_dns(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests never send reverse DNS queries; they pass their own resolver when needed."""
     monkeypatch.setattr(enrich, "_reverse_dns", lambda ip: None)
+
+
+@pytest.fixture(autouse=True)
+def isolated_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Keep every test away from the user's real config and notification token."""
+    config = tmp_path / "config"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    monkeypatch.setenv("APPDATA", str(config))  # the Windows equivalent
+    monkeypatch.delenv("KAPICI_NTFY_TOKEN", raising=False)
+    return config
