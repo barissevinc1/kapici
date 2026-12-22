@@ -10,6 +10,23 @@ from kapici import scanner, system
 NET = ipaddress.IPv4Network("192.168.1.0/24")
 
 
+class _WorkingSocket:
+    """Stands in for a layer-2 socket that a pcap provider makes available."""
+
+
+@pytest.fixture(autouse=True)
+def linux_with_raw_sockets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests run as on Linux with packet access, whatever the CI machine is.
+
+    A Windows runner has no Npcap, so Scapy's real layer-2 socket is its "not available"
+    stand-in. Tests that cover Windows or a missing Npcap override these two settings.
+    """
+    from scapy.config import conf
+
+    monkeypatch.setattr(system, "is_windows", lambda: False)
+    monkeypatch.setattr(conf, "L2socket", _WorkingSocket)
+
+
 def _reply(ip: str, mac: str) -> tuple[None, SimpleNamespace]:
     return (None, SimpleNamespace(psrc=ip, hwsrc=mac))
 

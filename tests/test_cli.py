@@ -330,7 +330,7 @@ def test_unencodable_output_is_replaced() -> None:
     from kapici.cli import make_output_safe
 
     raw = io.BytesIO()
-    stream = io.TextIOWrapper(raw, encoding="cp1252")
+    stream = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
     make_output_safe(stream)
     stream.write("☃-tv café\n")
     stream.flush()
