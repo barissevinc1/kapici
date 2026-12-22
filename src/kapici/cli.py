@@ -5,12 +5,14 @@ User-facing strings are in English for now; Turkish translations are planned (se
 
 from __future__ import annotations
 
+import io
 import sqlite3
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, TextIO
 
 import typer
 
@@ -55,6 +57,23 @@ app = typer.Typer(
     help="Kapici: keeps an inventory of the devices on your own home network.",
     no_args_is_help=True,
 )
+
+
+def make_output_safe(*streams: TextIO) -> None:
+    """Replace characters a stream cannot encode instead of crashing.
+
+    A Windows console redirected to a file uses a legacy code page; a device name with,
+    say, an emoji would otherwise raise UnicodeEncodeError in the middle of a scan.
+    """
+    for stream in streams:
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
+
+
+@app.callback()
+def main() -> None:
+    """Kapici: keeps an inventory of the devices on your own home network."""
+    make_output_safe(sys.stdout, sys.stderr)
 
 
 @app.command()

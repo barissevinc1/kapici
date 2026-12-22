@@ -322,3 +322,29 @@ def test_friendly_name_of_checked_adapter_is_allowed(
     monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
     result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "-i", "Wi-Fi"])
     assert result.exit_code == 0
+
+
+def test_unencodable_output_is_replaced() -> None:
+    import io
+
+    from kapici.cli import make_output_safe
+
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding="cp1252")
+    make_output_safe(stream)
+    stream.write("☃-tv café\n")
+    stream.flush()
+    assert raw.getvalue().decode("cp1252") == "?-tv café\n"
+
+
+def test_non_wrapper_streams_are_left_alone() -> None:
+    import io
+
+    from kapici.cli import make_output_safe
+
+    make_output_safe(io.StringIO())
+
+
+def test_no_args_still_shows_help() -> None:
+    result = runner.invoke(app, [])
+    assert "Usage" in result.output
