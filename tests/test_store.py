@@ -8,6 +8,7 @@ import pytest
 
 from kapici import store
 from kapici.enrich import DeviceInfo
+from kapici.network import HomeIdentity
 from kapici.scanner import Device
 
 NET = ipaddress.IPv4Network("192.168.1.0/24")
@@ -153,3 +154,56 @@ def test_random_mac_flag_is_stored(conn: sqlite3.Connection) -> None:
     phone = dev("192.168.1.3", "da:a1:19:00:00:01")
     store.record_scan(conn, NET, [phone], now=T0, info={phone.mac: DeviceInfo(None, None, True)})
     assert store.list_devices(conn)[0].random_mac
+
+
+HOME_ID = HomeIdentity(
+    ipaddress.IPv4Network("192.168.1.0/24"),
+    ipaddress.IPv4Address("192.168.1.1"),
+    "aa:bb:cc:dd:ee:ff",
+)
+
+
+def test_home_roundtrip(conn: sqlite3.Connection) -> None:
+    assert store.get_home(conn) is None
+    store.set_home(conn, HOME_ID, now=T0)
+    assert store.get_home(conn) == store.Home(HOME_ID, T0)
+
+
+def test_set_home_replaces_and_lowercases(conn: sqlite3.Connection) -> None:
+    store.set_home(conn, HOME_ID, now=T0)
+    other = HomeIdentity(
+        ipaddress.IPv4Network("10.0.0.0/24"), ipaddress.IPv4Address("10.0.0.1"), "11:22:33:AA:BB:CC"
+    )
+    store.set_home(conn, other, now=T0)
+    assert conn.execute("SELECT COUNT(*) FROM home").fetchone()[0] == 1
+    home = store.get_home(conn)
+    assert home is not None
+    assert home.identity == HomeIdentity(other.network, other.gateway_ip, "11:22:33:aa:bb:cc")
+
+
+def test_forget_home(conn: sqlite3.Connection) -> None:
+    store.record_scan(conn, NET, [dev("192.168.1.2", "aa:00:00:00:00:01")], now=T0)
+    store.set_home(conn, HOME_ID, now=T0)
+    assert store.forget_home(conn) is True
+    assert store.get_home(conn) is None
+    assert store.forget_home(conn) is False
+    assert len(store.list_devices(conn)) == 1
+
+
+def test_upgrade_from_v1_keeps_inventory_and_backs_up(tmp_path: Path) -> None:
+    path = tmp_path / "kapici.db"
+    with sqlite3.connect(path) as raw:
+        raw.executescript(store._MIGRATIONS[0])
+        raw.execute("PRAGMA user_version = 1")
+        raw.execute(
+            "INSERT INTO devices (mac, last_ip, first_seen, last_seen) VALUES (?, ?, ?, ?)",
+            ("aa:00:00:00:00:01", "192.168.1.2", T0.isoformat(), T0.isoformat()),
+        )
+    raw.close()
+    upgraded = store.open_db(path)
+    assert upgraded.execute("PRAGMA user_version").fetchone()[0] == 2
+    assert len(store.list_devices(upgraded)) == 1
+    assert store.get_home(upgraded) is None
+    backups = list(tmp_path.glob("kapici.db.v1-*.bak"))
+    assert len(backups) == 1
+    assert stat.S_IMODE(backups[0].stat().st_mode) == 0o600
