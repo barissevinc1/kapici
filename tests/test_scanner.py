@@ -206,3 +206,34 @@ def test_linux_oserror_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scapy.sendrecv, "srp", fake_srp)
     with pytest.raises(OSError, match="No such device"):
         scanner.arp_scan(NET)
+
+
+ADAPTERS = {
+    "Wi-Fi": "\\Device\\NPF_{A}",
+    "\\Device\\NPF_{A}": "\\Device\\NPF_{A}",
+    "Ethernet": "\\Device\\NPF_{B}",
+}
+
+
+@pytest.fixture
+def fake_adapters(monkeypatch: pytest.MonkeyPatch) -> None:
+    import scapy.interfaces
+
+    def resolve(name: str, retry: bool = True) -> SimpleNamespace:
+        if name not in ADAPTERS:
+            raise ValueError(f"Interface '{name}' not found !")
+        return SimpleNamespace(network_name=ADAPTERS[name])
+
+    monkeypatch.setattr(scapy.interfaces, "resolve_iface", resolve)
+
+
+def test_same_interface_friendly_and_device_name(fake_adapters: None) -> None:
+    assert scanner.same_interface("Wi-Fi", "\\Device\\NPF_{A}")
+
+
+def test_different_adapters_are_different(fake_adapters: None) -> None:
+    assert not scanner.same_interface("Wi-Fi", "Ethernet")
+
+
+def test_unknown_interface_is_not_same(fake_adapters: None) -> None:
+    assert not scanner.same_interface("nope", "Wi-Fi")

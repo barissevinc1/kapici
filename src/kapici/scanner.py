@@ -73,6 +73,22 @@ class Gateway:
     iface: str  # the interface the router answered on
 
 
+def same_interface(a: str, b: str) -> bool:
+    """Whether two interface names mean the same adapter.
+
+    On Windows one adapter has several names (e.g. "Wi-Fi" and "\\Device\\NPF_{...}").
+    An unknown name never matches, so a typo can never slip past the home check.
+    """
+    if a == b:
+        return True
+    from scapy.interfaces import resolve_iface
+
+    try:
+        return bool(resolve_iface(a).network_name == resolve_iface(b).network_name)
+    except ValueError:
+        return False
+
+
 def probe_gateway(*, timeout: float = DEFAULT_TIMEOUT) -> Gateway:
     """Find the default gateway and ask its MAC address with a single ARP request.
 

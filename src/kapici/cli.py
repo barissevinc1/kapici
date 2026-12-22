@@ -109,7 +109,7 @@ def scan(
     except scanner.ScanPermissionError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=3) from exc
-    if interface is not None and interface != gateway.iface:
+    if interface is not None and not scanner.same_interface(interface, gateway.iface):
         # The router was checked on gateway.iface; another interface may be another network.
         typer.echo(
             f"Error: the home check ran on {gateway.iface}, so Kapici will not scan on "

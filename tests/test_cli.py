@@ -284,3 +284,41 @@ def test_upgraded_install_records_home_without_new_baseline(
     assert "First scan" not in result.output
     new_lines = [line for line in result.output.splitlines() if "NEW" in line]
     assert len(new_lines) == 1 and "aa:bb:cc:dd:ee:02" in new_lines[0]
+
+
+@pytest.fixture
+def windows_adapters(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    import scapy.interfaces
+
+    names = {"Wi-Fi": "\\Device\\NPF_{A}", "\\Device\\NPF_{A}": "\\Device\\NPF_{A}"}
+
+    def resolve(name: str, retry: bool = True) -> SimpleNamespace:
+        if name not in names:
+            raise ValueError(f"Interface '{name}' not found !")
+        return SimpleNamespace(network_name=names[name])
+
+    monkeypatch.setattr(scapy.interfaces, "resolve_iface", resolve)
+
+
+def test_unknown_interface_is_refused(
+    monkeypatch: pytest.MonkeyPatch, windows_adapters: None
+) -> None:
+    router = scanner.Gateway(ipaddress.IPv4Address("192.168.1.1"), "00:11:22:33:44:55", "Wi-Fi")
+    monkeypatch.setattr(scanner, "probe_gateway", lambda **kw: router)
+    monkeypatch.setattr(scanner, "arp_scan", _must_not_scan)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "-i", "nope"])
+    assert result.exit_code == 5
+
+
+def test_friendly_name_of_checked_adapter_is_allowed(
+    monkeypatch: pytest.MonkeyPatch, windows_adapters: None
+) -> None:
+    router = scanner.Gateway(
+        ipaddress.IPv4Address("192.168.1.1"), "00:11:22:33:44:55", "\\Device\\NPF_{A}"
+    )
+    monkeypatch.setattr(scanner, "probe_gateway", lambda **kw: router)
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "-i", "Wi-Fi"])
+    assert result.exit_code == 0
