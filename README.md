@@ -34,6 +34,8 @@ For each device Kapici also shows the manufacturer (from the offline OUI databas
 
 Kapici refuses public networks and anything larger than a /24 (use `--allow-large` for up to a /16).
 
+Kapici is also locked to your home network. The first saved scan records the network and your router's IP and MAC address. After that, Kapici scans nothing when it is on a different network (a café, an office): it stops with a message and exit code 5. This matters on a laptop, where a scheduled scan would otherwise sweep whatever network you are on. `kapici home` shows the recorded home network. If you replace your router, run `kapici home forget` and scan again; your device inventory is kept.
+
 ## Planned features (v0.1)
 
 - ARP scan of the local subnet

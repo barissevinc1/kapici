@@ -34,6 +34,8 @@ Kapıcı her cihaz için üreticiyi (Scapy ile gelen çevrimdışı OUI veritaba
 
 Kapıcı genel ağları ve /24'ten büyük ağları reddeder (/16'ya kadar izin vermek için `--allow-large`).
 
+Kapıcı ayrıca ev ağınıza kilitlidir. Kaydedilen ilk tarama ağı ve modeminizin IP ile MAC adresini kaydeder. Bundan sonra Kapıcı başka bir ağdayken (kafe, iş yeri) hiçbir şey taramaz: bir mesajla ve 5 çıkış koduyla durur. Bu özellikle dizüstü bilgisayarda önemlidir, çünkü zamanlanmış tarama aksi halde bulunduğunuz ağı tarardı. Kayıtlı ev ağını `kapici home` gösterir. Modeminizi değiştirirseniz `kapici home forget` çalıştırıp yeniden tarayın; cihaz envanteriniz korunur.
+
 ## Planlanan özellikler (v0.1)
 
 - Yerel alt ağda ARP taraması

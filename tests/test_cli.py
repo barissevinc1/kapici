@@ -5,10 +5,25 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from kapici import __version__, scanner
+from kapici import __version__, scanner, store
 from kapici.cli import app
+from kapici.network import NetworkDetectionError
 
 runner = CliRunner()
+
+HOME_ROUTER = scanner.Gateway(ipaddress.IPv4Address("192.168.1.1"), "00:11:22:33:44:55")
+OTHER_ROUTER = scanner.Gateway(ipaddress.IPv4Address("192.168.1.1"), "66:55:44:33:22:11")
+ONE = [scanner.Device(ipaddress.IPv4Address("192.168.1.5"), "aa:bb:cc:dd:ee:01")]
+
+
+@pytest.fixture(autouse=True)
+def home_router(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CLI tests never send the real gateway probe; they sit behind HOME_ROUTER."""
+    monkeypatch.setattr(scanner, "probe_gateway", lambda **kw: HOME_ROUTER)
+
+
+def _must_not_scan(*args: Any, **kwargs: Any) -> None:
+    raise AssertionError("scan must not run")
 
 
 def test_version_prints_version() -> None:
@@ -136,3 +151,87 @@ def test_no_resolve_sends_no_dns_queries(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(enrich, "_reverse_dns", must_not_resolve)
     result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "--no-resolve"])
     assert result.exit_code == 0
+
+
+def test_first_saved_scan_records_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert result.exit_code == 0
+    assert "Home network saved: 192.168.1.0/24, router 192.168.1.1 (00:11:22:33:44:55)." in (
+        result.output
+    )
+    shown = runner.invoke(app, ["home"])
+    assert shown.exit_code == 0
+    assert "192.168.1.0/24" in shown.output
+    assert "00:11:22:33:44:55" in shown.output
+
+
+def test_scan_blocked_on_other_router(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    monkeypatch.setattr(scanner, "probe_gateway", lambda **kw: OTHER_ROUTER)
+    monkeypatch.setattr(scanner, "arp_scan", _must_not_scan)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert result.exit_code == 5
+    assert "Not on your home network" in result.output
+
+
+def test_scan_blocked_on_other_network_with_explicit_network(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    monkeypatch.setattr(scanner, "arp_scan", _must_not_scan)
+    assert runner.invoke(app, ["scan", "-n", "192.168.2.0/24"]).exit_code == 5
+
+
+def test_no_save_is_locked_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    monkeypatch.setattr(scanner, "probe_gateway", lambda **kw: OTHER_ROUTER)
+    monkeypatch.setattr(scanner, "arp_scan", _must_not_scan)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "--no-save"]).exit_code == 5
+
+
+def test_no_save_does_not_create_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "--no-save"])
+    assert result.exit_code == 0
+    assert not store.default_db_path().exists()
+
+
+def test_home_forget_then_rescan_records_new_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    forget = runner.invoke(app, ["home", "forget", "--yes"])
+    assert forget.exit_code == 0
+    assert "aa:bb:cc:dd:ee:01" in runner.invoke(app, ["devices"]).output
+    monkeypatch.setattr(scanner, "probe_gateway", lambda **kw: OTHER_ROUTER)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert result.exit_code == 0
+    assert "66:55:44:33:22:11" in result.output
+
+
+def test_home_forget_without_home() -> None:
+    result = runner.invoke(app, ["home", "forget", "--yes"])
+    assert result.exit_code == 0
+    assert "No home network is recorded." in result.output
+
+
+def test_home_forget_asks_for_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    runner.invoke(app, ["home", "forget"], input="n\n")
+    assert "00:11:22:33:44:55" in runner.invoke(app, ["home"]).output
+
+
+def test_probe_failure_is_clean_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_gateway(**kwargs: Any) -> None:
+        raise NetworkDetectionError("no gateway")
+
+    monkeypatch.setattr(scanner, "probe_gateway", no_gateway)
+    monkeypatch.setattr(scanner, "arp_scan", _must_not_scan)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert result.exit_code == 2
+    assert "no gateway" in result.output
+    assert "Traceback" not in result.output
