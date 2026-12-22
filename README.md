@@ -18,6 +18,8 @@ See [docs/ethical-use.md](docs/ethical-use.md).
 
 ## Usage
 
+Kapici runs on Linux and Windows 10/11. On Windows, follow [docs/windows.md](docs/windows.md) first (it needs Npcap). The `sudo` commands below are for Linux.
+
 ```bash
 # Detect the local network automatically and scan it
 sudo kapici scan
