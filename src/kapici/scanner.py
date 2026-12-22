@@ -7,8 +7,11 @@ raw-socket privileges.
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
+from kapici import system
 from kapici.network import NetworkDetectionError, pick_local_network
 
 DEFAULT_TIMEOUT = 2.0
@@ -16,14 +19,46 @@ DEFAULT_TIMEOUT = 2.0
 DEFAULT_INTER = 0.005
 
 
-_PERMISSION_HINT = (
-    "ARP scanning needs raw socket access. Run with sudo, or grant only "
-    "CAP_NET_RAW to the Python interpreter (see docs)."
-)
+def permission_hint() -> str:
+    """What to do when packets cannot be sent, for this platform."""
+    if system.is_windows():
+        return (
+            "ARP scanning on Windows needs Npcap (https://npcap.com). Install it, then run "
+            "Kapici again; if Npcap was installed in admin-only mode, use a terminal opened "
+            'with "Run as administrator".'
+        )
+    return (
+        "ARP scanning needs raw socket access. Run with sudo, or grant only "
+        "CAP_NET_RAW to the Python interpreter (see docs)."
+    )
 
 
 class ScanPermissionError(PermissionError):
-    """Raw sockets are not allowed for this user."""
+    """Raw sockets are not allowed for this user, or Npcap is missing on Windows."""
+
+
+@contextmanager
+def _send_guard() -> Iterator[None]:
+    """Turn "cannot send packets here" into ScanPermissionError with advice for this platform."""
+    from scapy.config import conf
+
+    # Without a pcap provider (Npcap on Windows) Scapy installs a stand-in layer-2 socket.
+    if getattr(conf.L2socket, "__name__", "") == "_NotAvailableSocket":
+        raise ScanPermissionError(permission_hint())
+    try:
+        yield
+    except PermissionError as exc:
+        raise ScanPermissionError(permission_hint()) from exc
+    except RuntimeError as exc:
+        if "not available at layer 2" in str(exc):
+            raise ScanPermissionError(permission_hint()) from exc
+        raise
+    except OSError as exc:
+        # Npcap in admin-only mode fails to open the adapter with a plain OSError.
+        if system.is_windows():
+            # Could also be an adapter that just went away, so keep the real reason visible.
+            raise ScanPermissionError(f"{permission_hint()} (Npcap said: {exc})") from exc
+        raise
 
 
 @dataclass(frozen=True, order=True)
@@ -37,6 +72,22 @@ class Gateway:
     ip: ipaddress.IPv4Address
     mac: str
     iface: str  # the interface the router answered on
+
+
+def same_interface(a: str, b: str) -> bool:
+    """Whether two interface names mean the same adapter.
+
+    On Windows one adapter has several names (e.g. "Wi-Fi" and "\\Device\\NPF_{...}").
+    An unknown name never matches, so a typo can never slip past the home check.
+    """
+    if a == b:
+        return True
+    from scapy.interfaces import resolve_iface
+
+    try:
+        return bool(resolve_iface(a).network_name == resolve_iface(b).network_name)
+    except ValueError:
+        return False
 
 
 def probe_gateway(*, timeout: float = DEFAULT_TIMEOUT) -> Gateway:
@@ -55,10 +106,8 @@ def probe_gateway(*, timeout: float = DEFAULT_TIMEOUT) -> Gateway:
         raise NetworkDetectionError("No default gateway found, so the home network is unknown.")
 
     packet = Ether(dst="ff:ff:ff:ff:ff:ff") / ARP(pdst=str(gateway_ip))
-    try:
+    with _send_guard():
         reply = srp1(packet, iface=str(iface), timeout=timeout, verbose=False)
-    except PermissionError as exc:
-        raise ScanPermissionError(_PERMISSION_HINT) from exc
     if reply is None:
         raise NetworkDetectionError(f"The router at {gateway_ip} did not answer.")
     return Gateway(
@@ -92,12 +141,10 @@ def arp_scan(
     from scapy.sendrecv import srp
 
     packet = Ether(dst="ff:ff:ff:ff:ff:ff") / ARP(pdst=str(network))
-    try:
+    with _send_guard():
         answered, _unanswered = srp(
             packet, iface=iface, timeout=timeout, inter=inter, verbose=False
         )
-    except PermissionError as exc:
-        raise ScanPermissionError(_PERMISSION_HINT) from exc
 
     devices = {
         Device(ip=ipaddress.IPv4Address(reply.psrc), mac=str(reply.hwsrc).lower())

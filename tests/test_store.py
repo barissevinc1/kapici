@@ -1,12 +1,13 @@
 import ipaddress
 import sqlite3
 import stat
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from kapici import store
+from kapici import store, system
 from kapici.enrich import DeviceInfo
 from kapici.network import HomeIdentity
 from kapici.scanner import Device
@@ -24,6 +25,9 @@ def conn(tmp_path: Path) -> sqlite3.Connection:
     return store.open_db(tmp_path / "inv" / "kapici.db")
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX file modes; Windows relies on the profile ACLs"
+)
 def test_database_and_folder_are_owner_only(tmp_path: Path) -> None:
     path = tmp_path / "inv" / "kapici.db"
     store.open_db(path).close()
@@ -107,6 +111,9 @@ def test_newer_schema_is_refused(tmp_path: Path) -> None:
         store.open_db(path)
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX file modes; Windows relies on the profile ACLs"
+)
 def test_backup_is_a_consistent_owner_only_copy(conn: sqlite3.Connection, tmp_path: Path) -> None:
     store.record_scan(conn, NET, [dev("192.168.1.2", "aa:00:00:00:00:01")], now=T0)
     copy = store.backup_database(conn, tmp_path / "backups" / "copy.db")
@@ -206,4 +213,43 @@ def test_upgrade_from_v1_keeps_inventory_and_backs_up(tmp_path: Path) -> None:
     assert store.get_home(upgraded) is None
     backups = list(tmp_path.glob("kapici.db.v1-*.bak"))
     assert len(backups) == 1
-    assert stat.S_IMODE(backups[0].stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX file modes; Windows relies on the profile ACLs"
+)
+def test_upgrade_backup_is_owner_only(tmp_path: Path) -> None:
+    path = tmp_path / "kapici.db"
+    with sqlite3.connect(path) as raw:
+        raw.executescript(store._MIGRATIONS[0])
+        raw.execute("PRAGMA user_version = 1")
+    raw.close()
+    store.open_db(path).close()
+    (backup,) = tmp_path.glob("kapici.db.v1-*.bak")
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+
+
+def test_linux_default_path_unchanged(
+    isolated_data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(system, "is_windows", lambda: False)
+    assert store.default_db_path() == isolated_data_dir / "kapici" / "kapici.db"
+
+
+def test_windows_default_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    assert store.default_db_path() == tmp_path / "Local" / "kapici" / "kapici.db"
+
+
+def test_windows_path_without_localappdata(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    assert store.default_db_path() == Path.home() / "AppData" / "Local" / "kapici" / "kapici.db"
+
+
+def test_windows_ignores_xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    assert store.default_db_path().is_relative_to(tmp_path / "Local")

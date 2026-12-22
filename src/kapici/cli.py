@@ -5,12 +5,14 @@ User-facing strings are in English for now; Turkish translations are planned (se
 
 from __future__ import annotations
 
+import io
 import sqlite3
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, TextIO
 
 import typer
 
@@ -26,7 +28,13 @@ from kapici.network import (
 
 DbOption = Annotated[
     Path | None,
-    typer.Option("--db", help="Inventory database. Default: ~/.local/share/kapici/kapici.db."),
+    typer.Option(
+        "--db",
+        help=(
+            "Inventory database. Default: ~/.local/share/kapici/kapici.db (Linux), "
+            "%LOCALAPPDATA%\\kapici\\kapici.db (Windows)."
+        ),
+    ),
 ]
 
 EVENT_LABELS = {"new": "NEW", "back": "BACK", "ip_changed": "IP CHANGED"}
@@ -49,6 +57,23 @@ app = typer.Typer(
     help="Kapici: keeps an inventory of the devices on your own home network.",
     no_args_is_help=True,
 )
+
+
+def make_output_safe(*streams: TextIO) -> None:
+    """Replace characters a stream cannot encode instead of crashing.
+
+    A Windows console redirected to a file uses a legacy code page; a device name with,
+    say, an emoji would otherwise raise UnicodeEncodeError in the middle of a scan.
+    """
+    for stream in streams:
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
+
+
+@app.callback()
+def main() -> None:
+    """Kapici: keeps an inventory of the devices on your own home network."""
+    make_output_safe(sys.stdout, sys.stderr)
 
 
 @app.command()
@@ -103,7 +128,7 @@ def scan(
     except scanner.ScanPermissionError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=3) from exc
-    if interface is not None and interface != gateway.iface:
+    if interface is not None and not scanner.same_interface(interface, gateway.iface):
         # The router was checked on gateway.iface; another interface may be another network.
         typer.echo(
             f"Error: the home check ran on {gateway.iface}, so Kapici will not scan on "

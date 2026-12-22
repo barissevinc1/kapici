@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from kapici import system
 from kapici.enrich import DeviceInfo
 from kapici.network import HomeIdentity
 from kapici.scanner import Device
@@ -112,7 +113,15 @@ class InventoryDevice:
 
 
 def default_db_path() -> Path:
-    """`$XDG_DATA_HOME/kapici/kapici.db`, i.e. `~/.local/share/kapici/kapici.db`."""
+    """Where the inventory lives by default.
+
+    Linux: `$XDG_DATA_HOME/kapici/kapici.db`, i.e. `~/.local/share/kapici/kapici.db`.
+    Windows: `%LOCALAPPDATA%\\kapici\\kapici.db`, inside the user's own profile (which only
+    that user, SYSTEM and Administrators can read by default).
+    """
+    if system.is_windows():
+        local = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+        return Path(local) / "kapici" / "kapici.db"
     base = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
     return Path(base) / "kapici" / "kapici.db"
 

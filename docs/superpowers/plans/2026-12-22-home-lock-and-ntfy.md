@@ -175,7 +175,7 @@ Scan order: validate target → `probe_gateway` (same `try` as detection; `Netwo
 
 **Interfaces:**
 - Produces:
-  - `default_config_path() -> Path`: `$XDG_CONFIG_HOME/kapici/config.toml`, default `~/.config/kapici/config.toml`
+  - `default_config_path() -> Path`: `$XDG_CONFIG_HOME/kapici/config.toml`, default `~/.config/kapici/config.toml`. On Windows (`system.is_windows()`): `%APPDATA%\kapici\config.toml`, falling back to `~/AppData/Roaming` (amended for Windows support).
   - `class ConfigError(ValueError)`
   - `@dataclass(frozen=True) class NotifyConfig: server: str; topic: str; token: str | None; detail: Literal["minimal", "full"]; events: frozenset[str]; allow_http: bool`. `server` has no trailing slash. `__repr__` must not show the token (`field(repr=False)`).
   - `load_notify_config(path: Path | None = None, env: Mapping[str, str] | None = None) -> NotifyConfig | None`. Returns None if the file or the `[notify]` section is missing. `env` defaults to `os.environ`.
@@ -187,7 +187,7 @@ Validation (each raises `ConfigError` with a one-line message):
 - missing `topic`, or a topic not matching `^[-_A-Za-z0-9]{1,64}$`
 - `server` scheme not `https`, unless `allow_http = true` and there is no token from either source
 - `detail` not in {minimal, full}; `events` not a list of {new, back, ip_changed}
-- a token in the file while the file mode has any `0o077` bit (the message names `chmod 600 <path>`)
+- a token in the file while the file mode has any `0o077` bit (the message names `chmod 600 <path>`). POSIX only: skipped when `system.is_windows()`, where file modes mean nothing (amended for Windows support).
 
 `KAPICI_NTFY_TOKEN` overrides the file token. An empty value counts as unset.
 
@@ -203,6 +203,7 @@ Validation (each raises `ConfigError` with a one-line message):
   - `test_token_not_in_repr_or_errors` (`"tk_secret" not in repr(cfg)`, and not in any ConfigError message)
   - `test_init_creates_owner_only_file_with_random_topic` (mode 0600, topic matches `^kapici-[a-z0-9]{24}$`, two inits on fresh paths give different topics, and the result loads)
   - `test_init_appends_to_existing_file` / `test_init_refuses_existing_section`
+  - `test_windows_skips_mode_check` (fake `is_windows` → True: a token in a 0644 file loads) and `test_windows_config_path` (`APPDATA` set → path under it)
 - [ ] **Step 2: Run** `pytest tests/test_config.py -v`. Expected: FAIL.
 - [ ] **Step 3: Implement** `src/kapici/config.py`.
 - [ ] **Step 4: Run** `pytest && mypy && ruff check .`. Expected: PASS.
@@ -290,7 +291,7 @@ Behaviour:
 - Create: `docs/notifications.md`, `docs/tr/bildirimler.md`
 - Modify: `README.md`, `README.tr.md`
 
-- [ ] **Step 1: Write `docs/notifications.md`** with these sections: quick start with ntfy.sh (`kapici notify init`, subscribe in the app, `kapici notify test`); why the topic is a secret, and that anyone who knows it can read the messages; `detail` and `events` options, with the warning that BACK is noisy when the scanning machine is often off; using a token through `KAPICI_NTFY_TOKEN`; moving to a paid ntfy.sh plan or a self-hosted server (`auth-default-access: deny-all`, a write-only user and `ntfy token add` for Kapıcı, Tailscale instead of opening ports, iOS `upstream-base-url: "https://ntfy.sh"`, which forwards only a message id and a topic hash); turning notifications off (remove `[notify]` or `--no-notify`).
+- [ ] **Step 1: Write `docs/notifications.md`** with these sections: quick start with ntfy.sh (`kapici notify init`, subscribe in the app, `kapici notify test`); why the topic is a secret, and that anyone who knows it can read the messages; `detail` and `events` options, with the warning that BACK is noisy when the scanning machine is often off; using a token through `KAPICI_NTFY_TOKEN` (recommended on Windows, where Kapici cannot check the config file's permissions); moving to a paid ntfy.sh plan or a self-hosted server (`auth-default-access: deny-all`, a write-only user and `ntfy token add` for Kapıcı, Tailscale instead of opening ports, iOS `upstream-base-url: "https://ntfy.sh"`, which forwards only a message id and a topic hash); turning notifications off (remove `[notify]` or `--no-notify`).
 - [ ] **Step 2: Write `docs/tr/bildirimler.md`**, the same content in Turkish, with language links between the two, as in `docs/ethical-use.md`.
 - [ ] **Step 3: Update `README.md` / `README.tr.md`.** Mark the ntfy feature as available and link the guide.
 - [ ] **Step 4: Run** `pytest && ruff check .` (sanity). Check every relative link in the new docs resolves (`ls` each target).

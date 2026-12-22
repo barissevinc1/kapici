@@ -18,6 +18,8 @@ Ayrıntılar: [docs/tr/etik-kullanim.md](docs/tr/etik-kullanim.md).
 
 ## Kullanım
 
+Kapıcı Linux'ta ve Windows 10/11'de çalışır. Windows'ta önce [docs/tr/windows.md](docs/tr/windows.md) rehberini izleyin (Npcap gerekir). Aşağıdaki `sudo` komutları Linux içindir.
+
 ```bash
 # Yerel ağı otomatik bul ve tara
 sudo kapici scan
