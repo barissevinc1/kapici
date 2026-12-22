@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 import scapy.sendrecv
 
-from kapici import scanner
+from kapici import scanner, system
 
 NET = ipaddress.IPv4Network("192.168.1.0/24")
 
@@ -123,3 +123,16 @@ def test_probe_gateway_needs_privileges(
     monkeypatch.setattr(scapy.sendrecv, "srp1", fake_srp1)
     with pytest.raises(scanner.ScanPermissionError):
         scanner.probe_gateway()
+
+
+def test_windows_permission_hint_mentions_npcap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    hint = scanner.permission_hint()
+    assert "npcap.com" in hint
+    assert "Run as administrator" in hint
+    assert "sudo" not in hint
+
+
+def test_linux_permission_hint_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "is_windows", lambda: False)
+    assert "CAP_NET_RAW" in scanner.permission_hint()

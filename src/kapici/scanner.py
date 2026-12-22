@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 from dataclasses import dataclass
 
+from kapici import system
 from kapici.network import NetworkDetectionError, pick_local_network
 
 DEFAULT_TIMEOUT = 2.0
@@ -16,10 +17,18 @@ DEFAULT_TIMEOUT = 2.0
 DEFAULT_INTER = 0.005
 
 
-_PERMISSION_HINT = (
-    "ARP scanning needs raw socket access. Run with sudo, or grant only "
-    "CAP_NET_RAW to the Python interpreter (see docs)."
-)
+def permission_hint() -> str:
+    """What to do when packets cannot be sent, for this platform."""
+    if system.is_windows():
+        return (
+            "ARP scanning on Windows needs Npcap (https://npcap.com). Install it, then run "
+            "Kapici again; if Npcap was installed in admin-only mode, use a terminal opened "
+            'with "Run as administrator".'
+        )
+    return (
+        "ARP scanning needs raw socket access. Run with sudo, or grant only "
+        "CAP_NET_RAW to the Python interpreter (see docs)."
+    )
 
 
 class ScanPermissionError(PermissionError):
@@ -58,7 +67,7 @@ def probe_gateway(*, timeout: float = DEFAULT_TIMEOUT) -> Gateway:
     try:
         reply = srp1(packet, iface=str(iface), timeout=timeout, verbose=False)
     except PermissionError as exc:
-        raise ScanPermissionError(_PERMISSION_HINT) from exc
+        raise ScanPermissionError(permission_hint()) from exc
     if reply is None:
         raise NetworkDetectionError(f"The router at {gateway_ip} did not answer.")
     return Gateway(
@@ -97,7 +106,7 @@ def arp_scan(
             packet, iface=iface, timeout=timeout, inter=inter, verbose=False
         )
     except PermissionError as exc:
-        raise ScanPermissionError(_PERMISSION_HINT) from exc
+        raise ScanPermissionError(permission_hint()) from exc
 
     devices = {
         Device(ip=ipaddress.IPv4Address(reply.psrc), mac=str(reply.hwsrc).lower())

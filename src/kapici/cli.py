@@ -26,7 +26,13 @@ from kapici.network import (
 
 DbOption = Annotated[
     Path | None,
-    typer.Option("--db", help="Inventory database. Default: ~/.local/share/kapici/kapici.db."),
+    typer.Option(
+        "--db",
+        help=(
+            "Inventory database. Default: ~/.local/share/kapici/kapici.db (Linux), "
+            "%LOCALAPPDATA%\\kapici\\kapici.db (Windows)."
+        ),
+    ),
 ]
 
 EVENT_LABELS = {"new": "NEW", "back": "BACK", "ip_changed": "IP CHANGED"}
