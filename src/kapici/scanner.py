@@ -36,6 +36,7 @@ class Device:
 class Gateway:
     ip: ipaddress.IPv4Address
     mac: str
+    iface: str  # the interface the router answered on
 
 
 def probe_gateway(*, timeout: float = DEFAULT_TIMEOUT) -> Gateway:
@@ -60,7 +61,9 @@ def probe_gateway(*, timeout: float = DEFAULT_TIMEOUT) -> Gateway:
         raise ScanPermissionError(_PERMISSION_HINT) from exc
     if reply is None:
         raise NetworkDetectionError(f"The router at {gateway_ip} did not answer.")
-    return Gateway(ip=ipaddress.IPv4Address(gateway_ip), mac=str(reply.hwsrc).lower())
+    return Gateway(
+        ip=ipaddress.IPv4Address(gateway_ip), mac=str(reply.hwsrc).lower(), iface=str(iface)
+    )
 
 
 def detect_local_network() -> tuple[ipaddress.IPv4Network, str]:

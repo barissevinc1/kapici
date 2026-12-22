@@ -11,8 +11,8 @@ from kapici.network import NetworkDetectionError
 
 runner = CliRunner()
 
-HOME_ROUTER = scanner.Gateway(ipaddress.IPv4Address("192.168.1.1"), "00:11:22:33:44:55")
-OTHER_ROUTER = scanner.Gateway(ipaddress.IPv4Address("192.168.1.1"), "66:55:44:33:22:11")
+HOME_ROUTER = scanner.Gateway(ipaddress.IPv4Address("192.168.1.1"), "00:11:22:33:44:55", "eth0")
+OTHER_ROUTER = scanner.Gateway(ipaddress.IPv4Address("192.168.1.1"), "66:55:44:33:22:11", "eth0")
 ONE = [scanner.Device(ipaddress.IPv4Address("192.168.1.5"), "aa:bb:cc:dd:ee:01")]
 
 
@@ -58,6 +58,10 @@ def test_scan_detects_network_when_not_given(monkeypatch: pytest.MonkeyPatch) ->
         "detect_local_network",
         lambda: (ipaddress.IPv4Network("192.168.50.0/24"), "wlan0"),
     )
+    wlan_router = scanner.Gateway(
+        ipaddress.IPv4Address("192.168.50.1"), "00:11:22:33:44:55", "wlan0"
+    )
+    monkeypatch.setattr(scanner, "probe_gateway", lambda **kw: wlan_router)
 
     def fake_scan(target: ipaddress.IPv4Network, **kwargs: Any) -> list[scanner.Device]:
         seen["target"], seen["iface"] = target, kwargs["iface"]
@@ -235,3 +239,48 @@ def test_probe_failure_is_clean_error(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 2
     assert "no gateway" in result.output
     assert "Traceback" not in result.output
+
+
+def test_interface_other_than_checked_one_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The router check ran on eth0; sweeping wlan1 could reach someone else's network.
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    monkeypatch.setattr(scanner, "arp_scan", _must_not_scan)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "-i", "wlan1"])
+    assert result.exit_code == 5
+    assert "wlan1" in result.output
+
+
+def test_interface_matching_checked_one_is_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "-i", "eth0"]).exit_code == 0
+
+
+def test_upgraded_install_records_home_without_new_baseline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sqlite3
+
+    path = store.default_db_path()
+    path.parent.mkdir(parents=True)
+    with sqlite3.connect(path) as raw:
+        raw.executescript(store._MIGRATIONS[0])
+        raw.execute("PRAGMA user_version = 1")
+        raw.execute(
+            "INSERT INTO devices (mac, last_ip, first_seen, last_seen) VALUES (?, ?, ?, ?)",
+            (
+                "aa:bb:cc:dd:ee:01",
+                "192.168.1.5",
+                "2026-12-20T12:00:00+00:00",
+                "2026-12-20T12:00:00+00:00",
+            ),
+        )
+    raw.close()
+    two = ONE + [scanner.Device(ipaddress.IPv4Address("192.168.1.6"), "aa:bb:cc:dd:ee:02")]
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: two)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert result.exit_code == 0
+    assert "Home network saved" in result.output
+    assert "First scan" not in result.output
+    new_lines = [line for line in result.output.splitlines() if "NEW" in line]
+    assert len(new_lines) == 1 and "aa:bb:cc:dd:ee:02" in new_lines[0]

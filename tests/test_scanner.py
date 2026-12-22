@@ -83,7 +83,9 @@ def test_probe_gateway_returns_lowercase_mac(
 
     monkeypatch.setattr(scapy.sendrecv, "srp1", fake_srp1)
     gateway = scanner.probe_gateway(timeout=1)
-    assert gateway == scanner.Gateway(ipaddress.IPv4Address("192.168.1.1"), "aa:bb:cc:dd:ee:ff")
+    assert gateway == scanner.Gateway(
+        ipaddress.IPv4Address("192.168.1.1"), "aa:bb:cc:dd:ee:ff", "eth0"
+    )
     assert seen["pdst"] == "192.168.1.1"
     assert seen["iface"] == "eth0"
 
