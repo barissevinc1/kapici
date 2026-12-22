@@ -136,3 +136,73 @@ def test_windows_permission_hint_mentions_npcap(monkeypatch: pytest.MonkeyPatch)
 def test_linux_permission_hint_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(system, "is_windows", lambda: False)
     assert "CAP_NET_RAW" in scanner.permission_hint()
+
+
+class _NotAvailableSocket:
+    """Stands in for Scapy's layer-2 socket when no pcap provider (Npcap) is installed."""
+
+
+def _must_not_send(*args: Any, **kwargs: Any) -> None:
+    raise AssertionError("nothing may be sent without Npcap")
+
+
+def test_missing_npcap_detected_before_sending(
+    monkeypatch: pytest.MonkeyPatch, fake_route: dict[str, Any]
+) -> None:
+    from scapy.config import conf
+
+    monkeypatch.setattr(conf, "L2socket", _NotAvailableSocket)
+    monkeypatch.setattr(scapy.sendrecv, "srp", _must_not_send)
+    monkeypatch.setattr(scapy.sendrecv, "srp1", _must_not_send)
+    with pytest.raises(scanner.ScanPermissionError):
+        scanner.arp_scan(NET)
+    with pytest.raises(scanner.ScanPermissionError):
+        scanner.probe_gateway()
+
+
+def test_layer2_runtime_error_is_permission_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_srp(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("Sniffing and sending packets is not available at layer 2: ...")
+
+    monkeypatch.setattr(scapy.sendrecv, "srp", fake_srp)
+    with pytest.raises(scanner.ScanPermissionError):
+        scanner.arp_scan(NET)
+
+
+def test_other_runtime_errors_propagate(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_srp(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("something else broke")
+
+    monkeypatch.setattr(scapy.sendrecv, "srp", fake_srp)
+    with pytest.raises(RuntimeError, match="something else"):
+        scanner.arp_scan(NET)
+
+
+def test_windows_permission_error_uses_windows_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_srp(*args: Any, **kwargs: Any) -> None:
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    monkeypatch.setattr(scapy.sendrecv, "srp", fake_srp)
+    with pytest.raises(scanner.ScanPermissionError, match="npcap.com"):
+        scanner.arp_scan(NET)
+
+
+def test_windows_oserror_is_permission_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_srp(*args: Any, **kwargs: Any) -> None:
+        raise OSError(22, "Error opening adapter")
+
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    monkeypatch.setattr(scapy.sendrecv, "srp", fake_srp)
+    with pytest.raises(scanner.ScanPermissionError, match="npcap.com"):
+        scanner.arp_scan(NET)
+
+
+def test_linux_oserror_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fake_srp(*args: Any, **kwargs: Any) -> None:
+        raise OSError(19, "No such device")
+
+    monkeypatch.setattr(system, "is_windows", lambda: False)
+    monkeypatch.setattr(scapy.sendrecv, "srp", fake_srp)
+    with pytest.raises(OSError, match="No such device"):
+        scanner.arp_scan(NET)
