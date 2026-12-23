@@ -287,6 +287,12 @@ def list_devices(conn: sqlite3.Connection) -> list[InventoryDevice]:
     ]
 
 
+def set_alias(conn: sqlite3.Connection, mac: str, alias: str | None) -> None:
+    """Name a known device; None removes its name."""
+    with conn:
+        conn.execute("UPDATE devices SET alias = ? WHERE mac = ?", (alias, mac))
+
+
 def get_home(conn: sqlite3.Connection) -> Home | None:
     """The recorded home network, or None before the first saved scan."""
     row = conn.execute(
