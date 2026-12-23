@@ -7,6 +7,7 @@ import pytest
 
 from kapici import schedule_windows as win
 from kapici.schedule import Job, ScheduleError
+from kapici.schedule_windows import _run as real_run  # conftest replaces the attribute
 
 NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
 ODD = r"C:\Users\Barış Ş & Co\kapici\.venv\Scripts\pythonw.exe"
@@ -162,4 +163,4 @@ def test_run_problems_are_schedule_errors(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(win, "_schtasks", lambda: "schtasks.exe")
     monkeypatch.setattr(win.subprocess, "run", broken)
     with pytest.raises(ScheduleError):
-        win._run(["/Query"])
+        real_run(["/Query"])

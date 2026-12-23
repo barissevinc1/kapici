@@ -6,6 +6,7 @@ User-facing strings are in English for now; Turkish translations are planned (se
 from __future__ import annotations
 
 import io
+import os
 import sqlite3
 import sys
 from collections.abc import Iterator
@@ -16,7 +17,19 @@ from typing import Annotated, TextIO
 
 import typer
 
-from kapici import __version__, config, enrich, notify, scanner, scheduled, store
+from kapici import (
+    __version__,
+    config,
+    enrich,
+    handover,
+    notify,
+    runlog,
+    scanner,
+    schedule,
+    scheduled,
+    store,
+    system,
+)
 from kapici.network import (
     HomeIdentity,
     NetworkDetectionError,
@@ -359,6 +372,172 @@ def home_forget(
     with _open_store(db) as conn:
         store.forget_home(conn)
     typer.echo("Home network forgotten. The next saved scan records it again.")
+
+
+schedule_app = typer.Typer(
+    help="Scan automatically while this computer is on.", no_args_is_help=True
+)
+app.add_typer(schedule_app, name="schedule")
+
+
+@contextmanager
+def _schedule_errors() -> Iterator[None]:
+    try:
+        yield
+    except schedule.ScheduleError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=7) from exc
+
+
+@schedule_app.command("install")
+def schedule_install(
+    every: Annotated[int, typer.Option(min=5, max=1440, help="Minutes between scans.")] = 15,
+) -> None:
+    """Set up scheduled scans, or change how often they run."""
+    with _schedule_errors():
+        backend = schedule.backend()
+        if system.is_windows():
+            schedule_check()
+        else:
+            _prepare_linux_account()
+        backend.install(every)
+    typer.echo(
+        f"Scheduled scans are set up: every {every} minutes. The first one starts now.\n"
+        "See how they are doing with `kapici schedule status`."
+    )
+
+
+@schedule_app.command("check", hidden=True)
+def schedule_check() -> None:
+    """Show what a scheduled scan of this account would use; fail if it could not scan."""
+    home = _read_home(None, create=False)
+    if home is None:
+        command = "kapici scan" if system.is_windows() else "sudo kapici scan"
+        typer.echo(
+            "Error: no home network is recorded, and a scheduled scan never records one. "
+            f"Run `{command}` at home first.",
+            err=True,
+        )
+        raise typer.Exit(code=7)
+    typer.echo(f"Home network: {home.identity.network}")
+    typer.echo(_alerts_text()[1])
+
+
+def _prepare_linux_account() -> None:
+    """As root: offer to copy root's inventory, then check the account the service will use."""
+    from kapici import schedule_linux
+
+    user = schedule_linux.target_user()
+    root_home = Path("~root").expanduser()
+    if handover.needed(root_home, Path(user.pw_dir)) and typer.confirm(
+        f"Scheduled scans run as {user.pw_name}, but the inventory belongs to root. "
+        f"Copy it and the notification settings to {user.pw_name}? Root's copy stays.",
+        default=True,
+    ):
+        handover.copy_to_user(root_home, user)
+    checked = schedule_linux.run_as(user, ["schedule", "check"])
+    if checked.returncode not in (0, 4, 7):
+        raise schedule.ScheduleError(f"{user.pw_name} cannot run Kapici from {sys.prefix}.")
+    typer.echo(checked.stdout.decode("utf-8", "replace"), nl=False)
+    if checked.returncode != 0:
+        typer.echo(checked.stderr.decode("utf-8", "replace"), nl=False, err=True)
+        raise typer.Exit(code=checked.returncode)
+
+
+def _alerts_text() -> tuple[bool, str]:
+    """Whether Kapici can tell the user that scanning has stopped."""
+    try:
+        settings = config.load_notify_config()
+    except config.ConfigError as exc:
+        return False, f"Alerts: off, because the config cannot be used: {exc}"
+    if settings is None:
+        return False, "Alerts: off. Set up notifications with `kapici notify init`."
+    return True, f"Alerts: on, through {settings.server}"
+
+
+@schedule_app.command("status")
+def schedule_status() -> None:
+    """Show whether scheduled scans are set up and working."""
+    with _schedule_errors():
+        backend = schedule.backend()
+        if not system.is_windows() and os.geteuid() == 0:
+            raise schedule.ScheduleError(
+                "Run `kapici schedule status` without sudo, from the account that scans."
+            )
+        job = backend.query()
+        current = str(backend.program()) if job else ""
+    if job is None:
+        typer.echo("Scheduled scans are not set up. Run `kapici schedule install`.")
+        raise typer.Exit(code=7)
+
+    typer.echo(f"Scheduled scans: every {job.minutes} minutes")
+    healthy = True
+    if not os.path.exists(job.program):  # unlike Path.exists, never raises
+        healthy = False
+        typer.echo(
+            f"Warning: {job.program} no longer exists, so no scan can start. "
+            "Run `kapici schedule install` again."
+        )
+    elif os.path.normcase(job.program) != os.path.normcase(current):
+        typer.echo(
+            f"Warning: scans use another installation of Kapici: {job.program}. "
+            "Run `kapici schedule install` to use this one."
+        )
+
+    folder = store.default_db_path().parent
+    state = runlog.load_state(folder)
+    outcome = f" - {runlog.EXPLANATIONS[state.last_result]}" if state.last_result else ""
+    typer.echo(f"Last run: {_local(state.last_run) if state.last_run else 'never'}{outcome}")
+    success = _local(state.last_success) if state.last_success else "never"
+    typer.echo(f"Last successful scan: {success}")
+    typer.echo(f"Failures in a row: {state.failures}")
+    alerts, text = _alerts_text()
+    typer.echo(text)
+    if alerts and store.default_db_path().exists():
+        waiting = 0
+        try:
+            with _open_store(None) as conn:
+                waiting = len(store.pending_events(conn))
+        except (typer.Exit, sqlite3.Error):
+            healthy = False  # no scan can work either; _open_store has said why
+        if waiting:
+            typer.echo(f"{waiting} notification(s) waiting to be sent. Try `kapici notify test`.")
+    typer.echo(f"Log: {folder / runlog.LOG_FILE}")
+    if not healthy or state.failures >= runlog.ALERT_AFTER:
+        raise typer.Exit(code=7)
+
+
+@schedule_app.command("remove")
+def schedule_remove() -> None:
+    """Stop scheduled scans. The inventory, home network and settings are kept."""
+    with _schedule_errors():
+        backend = schedule.backend()
+        if system.is_windows():
+            removed = backend.remove()
+            clean = _remove_run_files(store.default_db_path().parent)
+        else:
+            from kapici import schedule_linux
+
+            user = schedule_linux.installed_user()  # read it before the unit is gone
+            removed = backend.remove()
+            clean = True
+            if removed and user is not None:
+                folder = schedule_linux.data_folder(user)
+                clean = handover.as_user(user, lambda: runlog.remove_files(folder))
+    if not removed:
+        typer.echo("Scheduled scans are not set up.")
+        return
+    typer.echo("Scheduled scans removed. The inventory and settings are unchanged.")
+    if not clean:
+        typer.echo("Warning: the log and state files could not be deleted.", err=True)
+
+
+def _remove_run_files(folder: Path) -> bool:
+    try:
+        runlog.remove_files(folder)
+    except OSError:
+        return False
+    return True
 
 
 def _read_home(db: Path | None, *, create: bool) -> store.Home | None:

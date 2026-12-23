@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
-import sys
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -62,27 +62,34 @@ def _become(user: struct_passwd) -> None:
 
 def copy_to_user(root_home: Path, user: struct_passwd) -> None:
     """Copy the inventory, and the settings unless the user has some. Originals stay."""
-    if sys.platform == "win32":  # pragma: no cover
-        raise ScheduleError("Linux only.")
     try:
         database = _snapshot(root_home / _DB)
         config = (root_home / _CONFIG).read_bytes() if (root_home / _CONFIG).exists() else None
     except (OSError, sqlite3.Error) as exc:
         raise ScheduleError("Root's inventory could not be read.") from exc
 
+    home = Path(user.pw_dir)
+
+    def write() -> None:
+        if config is not None and not os.path.lexists(home / _CONFIG):
+            _write_new(home / _CONFIG, config)
+        _write_new(home / _DB, database)
+
+    if not as_user(user, write):
+        raise ScheduleError(f"The inventory could not be copied to {home}.")
+
+
+def as_user(user: struct_passwd, action: Callable[[], None]) -> bool:
+    """Run `action` in a child process that has become `user`; False if it failed."""
     child = os.fork()
     if child == 0:
         code = 1
         try:
             os.umask(0o077)
             _become(user)
-            home = Path(user.pw_dir)
-            if config is not None and not os.path.lexists(home / _CONFIG):
-                _write_new(home / _CONFIG, config)
-            _write_new(home / _DB, database)
+            action()
             code = 0
         finally:
             os._exit(code)
     _pid, status = os.waitpid(child, 0)
-    if os.waitstatus_to_exitcode(status) != 0:
-        raise ScheduleError(f"The inventory could not be copied to {user.pw_dir}.")
+    return os.waitstatus_to_exitcode(status) == 0

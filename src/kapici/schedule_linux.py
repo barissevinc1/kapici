@@ -15,7 +15,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from kapici.schedule import Job, ScheduleError
+from kapici.schedule import SYSTEM_PATH, Job, ScheduleError
 
 if TYPE_CHECKING:
     from pwd import struct_passwd
@@ -24,7 +24,6 @@ UNIT_DIR = Path("/etc/systemd/system")
 SERVICE = "kapici-scan.service"
 TIMER = "kapici-scan.timer"
 ARGUMENTS = "-P -m kapici scan --scheduled"
-_SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
 
 
 def _quote(value: str, *, command: bool = False) -> str:
@@ -106,12 +105,24 @@ def target_user() -> struct_passwd:
     )
 
 
+def installed_user() -> struct_passwd | None:
+    """The account the installed service runs as."""
+    import pwd
+
+    try:
+        text = (UNIT_DIR / SERVICE).read_text(encoding="utf-8")
+        match = re.search(r"^User=(.+)$", text, re.MULTILINE)
+        return pwd.getpwnam(match.group(1)) if match else None
+    except (OSError, UnicodeDecodeError, KeyError):
+        return None
+
+
 def data_folder(user: struct_passwd) -> Path:
     return Path(user.pw_dir) / ".local" / "share" / "kapici"
 
 
 def _run(args: list[str]) -> subprocess.CompletedProcess[bytes]:
-    path = shutil.which(args[0], path=_SYSTEM_PATH)
+    path = shutil.which(args[0], path=SYSTEM_PATH)
     if path is None:
         raise ScheduleError(f"{args[0]} was not found; scheduled scans need systemd.")
     try:
@@ -120,6 +131,13 @@ def _run(args: list[str]) -> subprocess.CompletedProcess[bytes]:
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise ScheduleError(f"{args[0]} could not be run ({type(exc).__name__}).") from exc
+
+
+def run_as(user: struct_passwd, args: list[str]) -> subprocess.CompletedProcess[bytes]:
+    """Run Kapici as `user`, with nothing from root's environment, like the service does."""
+    environment = [f"HOME={user.pw_dir}", f"PATH={SYSTEM_PATH}", "LANG=C.UTF-8"]
+    command = [program(), "-P", "-m", "kapici", *args]
+    return _run(["runuser", "-u", user.pw_name, "--", "/usr/bin/env", "-i", *environment, *command])
 
 
 def _systemctl(*args: str) -> None:
@@ -133,10 +151,8 @@ def install(minutes: int) -> None:
     """Write both units and start the timer; the first scan follows at once."""
     _need_root("install")
     user = target_user()
-    python = program()
-    service = service_unit(python, user.pw_name, data_folder(user))
-    check = [python, "-P", "-m", "kapici", "version"]
-    if _run(["runuser", "-u", user.pw_name, "--", *check]).returncode != 0:
+    service = service_unit(program(), user.pw_name, data_folder(user))
+    if run_as(user, ["version"]).returncode != 0:
         raise ScheduleError(f"{user.pw_name} cannot run Kapici from {sys.prefix}.")
 
     files = {UNIT_DIR / SERVICE: service, UNIT_DIR / TIMER: timer_unit(minutes)}
