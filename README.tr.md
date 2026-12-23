@@ -12,7 +12,7 @@ Kapıcı yalnızca sahibi olduğunuz veya taranması için açık izin aldığı
 
 - Yalnızca özel IP aralıkları (RFC 1918: 10/8, 172.16/12, 192.168/16) taranır.
 - Yalnızca ARP kullanılır; port taraması, trafik dinleme veya cihaza müdahale yoktur.
-- Veriler yalnızca sizin bilgisayarınızda kalır. Telemetri yoktur.
+- Bildirimleri açmadığınız sürece veriler yalnızca sizin bilgisayarınızda kalır. Bildirimler, yeni cihazların IP adresini ve üreticisini seçtiğiniz ntfy sunucusuna gönderir. Telemetri yoktur.
 
 Ayrıntılar: [docs/tr/etik-kullanim.md](docs/tr/etik-kullanim.md).
 

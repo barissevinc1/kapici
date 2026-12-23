@@ -226,6 +226,9 @@ def _notify_after_scan(conn: sqlite3.Connection) -> None:
     except (config.ConfigError, notify.NotifyError) as exc:
         typer.echo(f"Warning: notification not sent: {exc}", err=True)
         return
+    except sqlite3.Error as exc:
+        typer.echo(f"Warning: could not read or update waiting notifications: {exc}", err=True)
+        return
     if sent:
         typer.echo(f"Notification sent ({sent} device(s)).", err=True)
 

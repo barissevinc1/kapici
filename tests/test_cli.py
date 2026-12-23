@@ -488,3 +488,20 @@ def test_token_never_printed(monkeypatch: pytest.MonkeyPatch) -> None:
     outputs = [_scan_twice(monkeypatch).output, runner.invoke(app, ["notify", "test"]).output]
     assert posts.calls  # the token was used
     assert all("tk_supersecret" not in out for out in outputs)
+
+
+def test_database_problem_while_notifying_keeps_the_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+
+    from kapici import config, notify
+
+    def locked(*args: Any, **kwargs: Any) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    config.init_notify_config()
+    monkeypatch.setattr(notify, "_http_post", Posts())
+    monkeypatch.setattr(store, "mark_notified", locked)
+    result = _scan_twice(monkeypatch)
+    assert result.exit_code == 0
+    assert "database is locked" in result.output
+    assert "192.168.1.6" in result.output  # the device table is still printed

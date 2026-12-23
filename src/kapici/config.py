@@ -24,6 +24,9 @@ TOKEN_ENV = "KAPICI_NTFY_TOKEN"  # noqa: S105  (the variable name, not a secret)
 EVENT_TYPES = frozenset({"new", "back", "ip_changed"})
 DETAILS = ("minimal", "full")
 _TOPIC = re.compile(r"[-_A-Za-z0-9]{1,64}")
+# Visible ASCII only: anything else cannot go into an HTTP header or URL as it is.
+_TOKEN = re.compile(r"[!-~]+")
+_SERVER = re.compile(r"[!-~]+")
 _TOPIC_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 Detail = Literal["minimal", "full"]
@@ -58,10 +61,11 @@ def generate_topic() -> str:
 
 
 def _read(path: Path) -> dict[str, Any] | None:
-    if not path.exists():
-        return None
     try:
-        return tomllib.loads(path.read_text(encoding="utf-8"))
+        # utf-8-sig: some Windows editors save UTF-8 files with a byte order mark.
+        return tomllib.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return None
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
     except OSError as exc:
@@ -96,7 +100,12 @@ def load_notify_config(
             f"{path} holds a token but other users can read it. Run `chmod 600 {path}`, "
             f"or remove the token from the file and set {TOKEN_ENV} instead."
         )
-    token = env.get(TOKEN_ENV) or file_token or None
+    token = env.get(TOKEN_ENV, "").strip() or file_token or None
+    if token is not None and not _TOKEN.fullmatch(token):
+        raise ConfigError(
+            f"The ntfy token ({TOKEN_ENV}, or token in {path}) contains a space, a line break "
+            "or another character that tokens never have."
+        )
 
     allow_http = section.get("allow_http", False)
     if not isinstance(allow_http, bool):
@@ -134,10 +143,13 @@ def _check_server(value: object, path: Path, allow_http: bool, token: str | None
     try:
         parts = urlsplit(server)
         host = parts.hostname
-    except ValueError:  # e.g. an unclosed "[" in an IPv6 address
+        _ = parts.port  # raises ValueError when it is not a number
+    except ValueError:  # also an unclosed "[" in an IPv6 address
         host = None
-    if host is None or parts.scheme not in ("https", "http"):
+    if host is None or parts.scheme not in ("https", "http") or not _SERVER.fullmatch(server):
         raise ConfigError(f"[notify] server in {path} must be an https:// URL.")
+    if "?" in server or "#" in server:
+        raise ConfigError(f"[notify] server in {path} must not contain '?' or '#'.")
     if "@" in parts.netloc:
         raise ConfigError(
             f"[notify] server in {path} must not contain a user name or password. "
@@ -164,27 +176,30 @@ def init_notify_config(path: Path | None = None) -> NotifyConfig:
     if existing is not None and "notify" in existing:
         raise ConfigError(f"{path} already has a [notify] section; edit it there.")
 
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not path.exists():
-        path.touch(mode=0o600)
-    os.chmod(path, 0o600)
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if not path.exists():
+            path.touch(mode=0o600)
+        os.chmod(path, 0o600)
 
-    current = path.read_text(encoding="utf-8")
-    prefix = (
-        ""
-        if not current or current.endswith("\n\n")
-        else ("\n" if current.endswith("\n") else "\n\n")
-    )
-    section = (
-        "[notify]\n"
-        f'server = "{DEFAULT_SERVER}"\n'
-        f'topic = "{generate_topic()}"\n'
-        f'# token = "tk_..."   # optional; or set {TOKEN_ENV}\n'
-        'detail = "minimal"      # "minimal" (IP + vendor) or "full" (+ hostname, MAC)\n'
-        'events = ["new"]        # any of "new", "back", "ip_changed"\n'
-    )
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(prefix + section)
+        current = path.read_text(encoding="utf-8-sig")
+        prefix = (
+            ""
+            if not current or current.endswith("\n\n")
+            else ("\n" if current.endswith("\n") else "\n\n")
+        )
+        section = (
+            "[notify]\n"
+            f'server = "{DEFAULT_SERVER}"\n'
+            f'topic = "{generate_topic()}"\n'
+            f'# token = "tk_..."   # optional; or set {TOKEN_ENV}\n'
+            'detail = "minimal"      # "minimal" (IP + vendor) or "full" (+ hostname, MAC)\n'
+            'events = ["new"]        # any of "new", "back", "ip_changed"\n'
+        )
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(prefix + section)
+    except OSError as exc:
+        raise ConfigError(f"Cannot write {path}: {exc.strerror}") from exc
 
     created = load_notify_config(path)
     if created is None:  # pragma: no cover - we just wrote the section

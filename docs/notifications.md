@@ -8,11 +8,13 @@ Notifications are off until you set them up. Without the `[notify]` section desc
 
 ## Quick start (ntfy.sh, free, no account)
 
+> **Linux:** if you scan with `sudo`, use `sudo` for the two `notify` commands below as well. The settings belong to the user who runs Kapici, so a scan run as root reads root's settings (`/root/.config/kapici/config.toml`), not yours. `sudo` normally drops `KAPICI_NTFY_TOKEN` too, so put a token in that file instead.
+
 1. Run `kapici notify init`. It writes the settings with a new random topic and prints the server and topic.
 2. Install the ntfy app on your phone (Android or iOS), tap **+** to add a subscription, and enter the topic. The server is `https://ntfy.sh`, the default.
 3. Run `kapici notify test`. A test notification should appear on your phone.
 
-From now on, every saved `kapici scan` that finds a new device sends one notification, listing at most 10 devices. The first scan (your starting inventory) sends nothing.
+From now on, every saved `kapici scan` that finds a new device sends one notification, listing at most 10 devices. The first scan (your starting inventory) sends nothing. If Kapici found new devices before you set up notifications, the first notification includes them.
 
 ## Keep the topic private
 

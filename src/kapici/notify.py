@@ -6,6 +6,7 @@ Neither the token nor the topic is ever put in an error message.
 
 from __future__ import annotations
 
+import http.client
 import sqlite3
 import urllib.error
 import urllib.request
@@ -75,9 +76,11 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def _http_post(url: str, body: bytes, headers: Mapping[str, str], timeout: float) -> None:
-    # The scheme was checked when the config was loaded (https, or http only when allowed).
-    request = urllib.request.Request(url, data=body, headers=dict(headers), method="POST")  # noqa: S310
     try:
+        # The scheme was checked when the config was loaded (https, or http only when allowed).
+        request = urllib.request.Request(  # noqa: S310
+            url, data=body, headers=dict(headers), method="POST"
+        )
         with _OPENER.open(request, timeout=timeout) as response:
             response.read()
     except urllib.error.HTTPError as exc:
@@ -91,6 +94,9 @@ def _http_post(url: str, body: bytes, headers: Mapping[str, str], timeout: float
         raise NotifyError("timed out") from None
     except OSError as exc:
         raise NotifyError(f"network error ({exc.strerror or type(exc).__name__})") from None
+    except (http.client.HTTPException, ValueError):
+        # These errors can quote the URL or a header, so their text is never shown.
+        raise NotifyError("the server address or its reply is not valid") from None
 
 
 def send(config: NotifyConfig, message: Message, *, sender: Sender | None = None) -> None:

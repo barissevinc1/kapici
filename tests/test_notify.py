@@ -1,3 +1,4 @@
+import http.client
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
@@ -201,3 +202,27 @@ def test_redirects_are_not_followed() -> None:
     handler = notify._NoRedirect()
     request = urllib.request.Request("https://ntfy.sh/t", data=b"x", method="POST")
     assert handler.redirect_request(request, None, 302, "Found", {}, "http://evil/") is None
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        http.client.BadStatusLine("garbage"),
+        http.client.InvalidURL("/kapici-test bad"),
+        ValueError("Invalid header value b'Bearer tk_secret'"),
+        UnicodeError("label empty or too long"),
+    ],
+)
+def test_unexpected_http_problems_are_clean_errors(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    class Failing:
+        def open(self, request: urllib.request.Request, timeout: float) -> None:
+            raise error
+
+    monkeypatch.setattr(notify, "_OPENER", Failing())
+    with pytest.raises(notify.NotifyError) as exc:
+        real_http_post("https://ntfy.sh/kapici-test", b"x", {}, 10.0)
+    assert "tk_secret" not in str(exc.value)
+    assert "kapici-test" not in str(exc.value)
+    assert exc.value.__suppress_context__  # the original text stays out of tracebacks

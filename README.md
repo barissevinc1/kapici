@@ -12,7 +12,7 @@ Kapici is meant only for networks you own or have explicit permission to scan. S
 
 - Only private IP ranges (RFC 1918: 10/8, 172.16/12, 192.168/16) are scanned.
 - Only ARP is used: no port scanning, no traffic sniffing, no interfering with devices.
-- Data stays on your machine. There is no telemetry.
+- Data stays on your machine, unless you turn on notifications: those send the IP address and manufacturer of new devices to the ntfy server you choose. There is no telemetry.
 
 See [docs/ethical-use.md](docs/ethical-use.md).
 

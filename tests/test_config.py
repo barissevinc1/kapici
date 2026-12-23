@@ -188,3 +188,58 @@ def test_malformed_server_url_is_config_error(cfg_path: Path) -> None:
     write(cfg_path, '[notify]\nserver = "https://[broken"\ntopic = "t"\n')
     with pytest.raises(config.ConfigError, match="https://"):
         config.load_notify_config(cfg_path)
+
+
+@pytest.mark.parametrize("token", ["tk_se cret", "tk_se\ncret", "tk_secrét"])
+def test_malformed_token_refused_without_echo(cfg_path: Path, token: str) -> None:
+    write(cfg_path, '[notify]\ntopic = "t"\n')
+    with pytest.raises(config.ConfigError, match="token") as exc:
+        config.load_notify_config(cfg_path, env={"KAPICI_NTFY_TOKEN": token})
+    assert "tk_se" not in str(exc.value)
+
+
+def test_env_token_surrounding_whitespace_is_ignored(cfg_path: Path) -> None:
+    write(cfg_path, '[notify]\ntopic = "t"\n')
+    cfg = config.load_notify_config(cfg_path, env={"KAPICI_NTFY_TOKEN": "tk_env\r\n"})
+    assert cfg is not None and cfg.token == "tk_env"
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        "https://example.org/a b",
+        "https://example.org/é",
+        "https://example.org:abc",
+        "https://example.org/?x=1",
+        "https://example.org/#x",
+    ],
+)
+def test_unusable_server_urls_refused(cfg_path: Path, server: str) -> None:
+    cfg_path.parent.mkdir(parents=True)
+    cfg_path.write_text(f'[notify]\nserver = "{server}"\ntopic = "t"\n', encoding="utf-8")
+    with pytest.raises(config.ConfigError, match="server"):
+        config.load_notify_config(cfg_path)
+
+
+def test_file_saved_with_bom_loads(cfg_path: Path) -> None:
+    # Some Windows editors put a byte order mark at the start of UTF-8 files.
+    cfg_path.parent.mkdir(parents=True)
+    cfg_path.write_bytes(b'\xef\xbb\xbf[notify]\r\ntopic = "t"\r\n')
+    cfg = config.load_notify_config(cfg_path)
+    assert cfg is not None and cfg.topic == "t"
+
+
+def test_unreadable_file_is_config_error(cfg_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def denied(*args: object, **kwargs: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "exists", denied)
+    monkeypatch.setattr(Path, "read_text", denied)
+    with pytest.raises(config.ConfigError, match="Permission denied"):
+        config.load_notify_config(cfg_path)
+
+
+def test_init_in_unwritable_folder_is_config_error(tmp_path: Path) -> None:
+    (tmp_path / "file").write_text("not a folder")
+    with pytest.raises(config.ConfigError):
+        config.init_notify_config(tmp_path / "file" / "config.toml")

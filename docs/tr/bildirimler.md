@@ -8,11 +8,13 @@ Bildirimler siz kurana kadar kapalıdır. Aşağıda anlatılan `[notify]` böl�
 
 ## Hızlı başlangıç (ntfy.sh, ücretsiz, hesap gerekmez)
 
+> **Linux:** Taramayı `sudo` ile yapıyorsanız aşağıdaki iki `notify` komutunu da `sudo` ile çalıştırın. Ayarlar Kapıcı'yı çalıştıran kullanıcıya aittir; root olarak yapılan tarama sizin ayarlarınızı değil root'unkileri (`/root/.config/kapici/config.toml`) okur. `sudo` normalde `KAPICI_NTFY_TOKEN` değişkenini de aktarmaz, bu yüzden token'ı o dosyaya yazın.
+
 1. `kapici notify init` çalıştırın. Ayarları yeni ve rastgele bir topic ile yazar, sunucuyu ve topic'i ekrana basar.
 2. Telefonunuza ntfy uygulamasını kurun (Android ya da iOS), **+** ile abonelik ekleyin ve topic'i girin. Sunucu varsayılan olan `https://ntfy.sh`.
 3. `kapici notify test` çalıştırın. Telefonunuza bir deneme bildirimi gelmeli.
 
-Bundan sonra yeni cihaz bulan her kayıtlı `kapici scan` tek bir bildirim gönderir ve en fazla 10 cihaz listeler. İlk tarama (başlangıç envanteriniz) bildirim göndermez.
+Bundan sonra yeni cihaz bulan her kayıtlı `kapici scan` tek bir bildirim gönderir ve en fazla 10 cihaz listeler. İlk tarama (başlangıç envanteriniz) bildirim göndermez. Kapıcı, siz bildirimleri kurmadan önce yeni cihazlar bulduysa ilk bildirim onları da içerir.
 
 ## Topic'i gizli tutun
 
