@@ -15,7 +15,7 @@ Kurulum dosyasını [npcap.com](https://npcap.com/#download) adresinden indirip 
 - "Install Npcap in WinPcap API-compatible Mode" seçeneğini **kapatın**.
 - "Restrict Npcap driver's access to Administrators only" sizin tercihiniz:
   - **Açık:** Paket gönderebilmek için terminali **Yönetici olarak çalıştır** ile açmanız gerekir. Daha güvenlidir, çünkü sizin adınıza çalışan diğer programlar da sürücüyü kullanamaz.
-  - **Kapalı:** Kapıcı normal bir terminalden çalışır.
+  - **Kapalı:** Kapıcı normal bir terminalden çalışır. Zamanlanmış taramalar için bu gerekir.
 
 ## 3. Kapıcı'yı kurun
 
@@ -58,4 +58,10 @@ Envanter `%LOCALAPPDATA%\kapici\kapici.db` dosyasında saklanır. Bu klasör kul
 
 ## Zamanlanmış tarama
 
-Zamanlanmış tarama (Windows Görev Zamanlayıcı) sonraki bir sürümde gelecek. Şimdilik `kapici scan` komutunu kendiniz çalıştırın.
+Evdeki ilk taramanızdan sonra normal bir PowerShell'de şunu çalıştırın:
+
+```powershell
+.venv\Scripts\kapici schedule install
+```
+
+Kapıcı bundan sonra, oturumunuz açıkken her 15 dakikada bir, pencere açmadan tarar. Bunun için Npcap'in "yalnızca yöneticiler" kısıtlaması **olmadan** kurulmuş olması gerekir (2. adım). Bkz. [zamanlanmis-tarama.md](zamanlanmis-tarama.md).

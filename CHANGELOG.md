@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- Scheduled scans: `kapici schedule install`, `status` and `remove`, through Windows Task Scheduler or a systemd timer. They run without administrator or root rights, scan only the recorded home network, and never record a new one.
+- One push notification when three scheduled scans in a row have failed.
+- Push notifications through ntfy for new devices: `kapici notify init` and `kapici notify test`.
+- Windows 10/11 support, through Npcap.
+- Home-network lock: Kapici scans only the network recorded by the first saved scan. `kapici home` shows it and `kapici home forget` clears it.
 - Device details: manufacturer from Scapy's offline OUI database, hostname via reverse DNS (`--no-resolve` to turn off, 3-second limit per scan) and a flag for random (locally administered) MAC addresses. Shown by `kapici scan` and `kapici devices`, and stored in the inventory.
 - Hostnames are cleaned of control characters before they are printed or stored.
 - Device inventory in SQLite (`~/.local/share/kapici/kapici.db`, owner-only permissions) with schema versioning and an automatic backup before schema upgrades.

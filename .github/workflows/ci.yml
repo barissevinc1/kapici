@@ -34,3 +34,5 @@ jobs:
         run: mypy
       - name: Tests
         run: pytest
+      - name: Real scheduler
+        run: pytest -m real_scheduler

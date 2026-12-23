@@ -39,3 +39,17 @@ def no_real_http(monkeypatch: pytest.MonkeyPatch) -> None:
         raise AssertionError("no real HTTP in tests")
 
     monkeypatch.setattr(notify, "_http_post", refuse)
+
+
+@pytest.fixture(autouse=True)
+def no_real_scheduler(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never touch the machine's scheduler, except the ones marked for exactly that."""
+    if request.node.get_closest_marker("real_scheduler"):
+        return
+    from kapici import schedule_linux, schedule_windows
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AssertionError("no real scheduler in tests")
+
+    monkeypatch.setattr(schedule_linux, "_run", refuse)
+    monkeypatch.setattr(schedule_windows, "_run", refuse)
