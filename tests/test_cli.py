@@ -505,3 +505,24 @@ def test_database_problem_while_notifying_keeps_the_scan(monkeypatch: pytest.Mon
     assert result.exit_code == 0
     assert "database is locked" in result.output
     assert "192.168.1.6" in result.output  # the device table is still printed
+
+
+def test_scan_shows_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    assert runner.invoke(app, ["scan", "-n", "192.168.1.0/24"]).exit_code == 0
+    assert runner.invoke(app, ["name", "set", "192.168.1.5", "Salon TV"]).exit_code == 0
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    (line,) = [x for x in result.output.splitlines() if ONE[0].mac in x]
+    assert line.split(ONE[0].mac)[1].split()[:2] == ["Salon", "TV"]  # before the manufacturer
+
+
+def test_scan_no_save_shows_names_without_creating_an_inventory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(scanner, "arp_scan", lambda *a, **k: ONE)
+    dry = ["scan", "-n", "192.168.1.0/24", "--no-save"]
+    assert runner.invoke(app, dry).exit_code == 0
+    assert not store.default_db_path().exists()
+    assert runner.invoke(app, dry[:-1]).exit_code == 0
+    assert runner.invoke(app, ["name", "set", "192.168.1.5", "Salon TV"]).exit_code == 0
+    assert "Salon TV" in runner.invoke(app, dry).output

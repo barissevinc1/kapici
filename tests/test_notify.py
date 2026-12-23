@@ -2,6 +2,7 @@ import http.client
 import urllib.error
 import urllib.request
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -226,3 +227,14 @@ def test_unexpected_http_problems_are_clean_errors(
     assert "tk_secret" not in str(exc.value)
     assert "kapici-test" not in str(exc.value)
     assert exc.value.__suppress_context__  # the original text stays out of tracebacks
+
+
+def test_full_message_starts_with_the_name() -> None:
+    msg = notify.build_message([replace(ev(type="back"), alias="Salon TV")], "full")
+    assert msg.body == "Salon TV 192.168.1.23 Apple iphone.lan aa:bb:cc:dd:ee:17"
+
+
+@pytest.mark.parametrize("kind", ["new", "back", "ip_changed"])
+def test_minimal_message_never_has_the_name(kind: str) -> None:
+    named = notify.build_message([replace(ev(type=kind), alias="Salon TV")], "minimal")
+    assert named == notify.build_message([ev(type=kind)], "minimal")

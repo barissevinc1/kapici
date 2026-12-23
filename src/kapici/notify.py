@@ -41,7 +41,7 @@ def _line(event: store.PendingEvent, detail: Detail) -> str:
     maker = "(random MAC)" if event.random_mac else (event.vendor or "")
     parts = [event.ip, maker]
     if detail == "full":
-        parts += [event.hostname or "", event.mac]
+        parts = [event.alias or "", *parts, event.hostname or "", event.mac]
     line = " ".join(part for part in parts if part)
     if event.type == "ip_changed" and event.old_ip:
         line += f" (was {event.old_ip})"

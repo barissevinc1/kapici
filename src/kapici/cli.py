@@ -225,6 +225,7 @@ def _perform_scan(
 
     info = enrich.enrich(devices, resolve=resolve)
     status: dict[str, str] = {}
+    aliases: dict[str, str] = {}
     if save:
         with _open_store(db) as conn:
             result = store.record_scan(conn, target, devices, info=info)
@@ -235,6 +236,7 @@ def _perform_scan(
                     "Kapici will only scan this network from now on.",
                     err=True,
                 )
+            aliases = store.get_aliases(conn)
             if send_notifications:
                 _notify_after_scan(conn)
         for event in result.events:
@@ -246,10 +248,15 @@ def _perform_scan(
                 err=True,
             )
 
+    elif (db or store.default_db_path()).exists():
+        with _open_store(db) as conn:
+            aliases = store.get_aliases(conn)
+
     typer.echo(f"{'IP':<16} {'MAC':<18} {'STATUS':<11} DEVICE")
     for device in devices:
         details = info[device.mac]
-        about = _describe(details.vendor, details.hostname, details.random_mac)
+        described = _describe(details.vendor, details.hostname, details.random_mac)
+        about = f"{aliases.get(device.mac, '')} {described}".strip()
         line = f"{device.ip!s:<16} {device.mac:<18} {status.get(device.mac, ''):<11} {about}"
         typer.echo(line.rstrip())
     typer.echo(f"{len(devices)} device(s) found.", err=True)

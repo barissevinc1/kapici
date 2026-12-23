@@ -293,6 +293,12 @@ def set_alias(conn: sqlite3.Connection, mac: str, alias: str | None) -> None:
         conn.execute("UPDATE devices SET alias = ? WHERE mac = ?", (alias, mac))
 
 
+def get_aliases(conn: sqlite3.Connection) -> dict[str, str]:
+    """The names of the named devices, by MAC address."""
+    rows = conn.execute("SELECT mac, alias FROM devices WHERE alias IS NOT NULL").fetchall()
+    return {row["mac"]: row["alias"] for row in rows}
+
+
 def get_home(conn: sqlite3.Connection) -> Home | None:
     """The recorded home network, or None before the first saved scan."""
     row = conn.execute(
@@ -341,13 +347,14 @@ class PendingEvent:
     vendor: str | None
     hostname: str | None
     random_mac: bool
+    alias: str | None = None
 
 
 def pending_events(conn: sqlite3.Connection) -> list[PendingEvent]:
     """Events still waiting for a notification, oldest first."""
     rows = conn.execute(
-        "SELECT e.id, e.type, e.mac, e.ip, e.old_ip, d.vendor, d.hostname, d.random_mac "
-        "FROM events e JOIN devices d ON d.mac = e.mac WHERE e.notified = 0 ORDER BY e.id"
+        "SELECT e.id, e.type, e.mac, e.ip, e.old_ip, d.vendor, d.hostname, d.random_mac, "
+        "d.alias FROM events e JOIN devices d ON d.mac = e.mac WHERE e.notified = 0 ORDER BY e.id"
     ).fetchall()
     return [
         PendingEvent(
@@ -359,6 +366,7 @@ def pending_events(conn: sqlite3.Connection) -> list[PendingEvent]:
             vendor=row["vendor"],
             hostname=row["hostname"],
             random_mac=bool(row["random_mac"]),
+            alias=row["alias"],
         )
         for row in rows
     ]
