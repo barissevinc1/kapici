@@ -16,7 +16,7 @@ from typing import Annotated, TextIO
 
 import typer
 
-from kapici import __version__, config, enrich, notify, scanner, store
+from kapici import __version__, config, enrich, notify, scanner, scheduled, store
 from kapici.network import (
     HomeIdentity,
     NetworkDetectionError,
@@ -115,8 +115,50 @@ def scan(
             help="Send a notification for new events, if notifications are set up.",
         ),
     ] = True,
+    scheduled_run: Annotated[bool, typer.Option("--scheduled", hidden=True)] = False,
 ) -> None:
     """Scan your own local network with ARP and list the devices found."""
+    if not scheduled_run:
+        _perform_scan(
+            network, interface, timeout, allow_large, db, save, resolve, send_notifications
+        )
+        return
+    if network is not None or interface is not None or db is not None or not save:
+        typer.echo(
+            "Error: --scheduled always scans the recorded home network; it cannot be combined "
+            "with --network, --interface, --db or --no-save.",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
+    def perform() -> int:
+        home = _read_home(None, create=False)
+        if home is None:
+            raise scheduled.NoHomeRecorded
+        target = str(home.identity.network)
+        return _perform_scan(
+            target, None, timeout, True, None, True, resolve, send_notifications, record_home=False
+        )
+
+    raise typer.Exit(code=scheduled.run(perform))
+
+
+def _perform_scan(
+    network: str | None,
+    interface: str | None,
+    timeout: float,
+    allow_large: bool,
+    db: Path | None,
+    save: bool,
+    resolve: bool,
+    send_notifications: bool,
+    *,
+    record_home: bool = True,
+) -> int:
+    """Scan, save and print; return the number of devices. Problems end in typer.Exit.
+
+    With `record_home=False` a home network must already be recorded, and none is ever added.
+    """
     try:
         if network is None:
             detected, detected_iface = scanner.detect_local_network()
@@ -145,7 +187,9 @@ def scan(
         raise typer.Exit(code=5)
     here = HomeIdentity(target, gateway.ip, gateway.mac)
 
-    home = _read_home(db, create=save)
+    home = _read_home(db, create=save and record_home)
+    if home is None and not record_home:
+        raise scheduled.NoHomeRecorded
     try:
         check_home(home.identity if home else None, here)
     except NotHomeError as exc:
@@ -189,6 +233,7 @@ def scan(
         line = f"{device.ip!s:<16} {device.mac:<18} {status.get(device.mac, ''):<11} {about}"
         typer.echo(line.rstrip())
     typer.echo(f"{len(devices)} device(s) found.", err=True)
+    return len(devices)
 
 
 @app.command()
