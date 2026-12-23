@@ -20,7 +20,7 @@ Bundan sonra yeni cihaz bulan her kayıtlı `kapici scan` tek bir bildirim gönd
 
 Herkese açık ntfy.sh sunucusunda topic'in parolası yoktur: **topic adını bilen herkes bildirimlerinizi okuyabilir.** `kapici notify init` bu yüzden uzun ve rastgele bir ad üretir. Bu adı paylaşmayın, görünen ekran görüntüleri yayınlamayın. Kapıcı onu yalnızca `notify init` ve `notify test` çıktısında gösterir.
 
-Varsayılan olarak mesajda yalnızca IP adresi ve üretici yer alır, örneğin `192.168.1.23 Apple`. `detail = "full"` seçmediğiniz sürece MAC adresleri ve cihaz adları bilgisayarınızdan çıkmaz.
+Varsayılan olarak mesajda yalnızca IP adresi ve üretici yer alır, örneğin `192.168.1.23 Apple`. `detail = "full"` seçmediğiniz sürece MAC adresleri ve cihaz adları (`kapici name set` ile verdikleriniz dahil) bilgisayarınızdan çıkmaz.
 
 ## Ayarlar
 
@@ -31,7 +31,7 @@ Ayarlar Linux'ta `~/.config/kapici/config.toml`, Windows'ta `%APPDATA%\kapici\co
 server = "https://ntfy.sh"     # ya da kendi sunucunuz
 topic  = "kapici-..."          # `kapici notify init` üretir
 # token = "tk_..."              # isteğe bağlı; ya da KAPICI_NTFY_TOKEN
-detail = "minimal"              # "minimal" (IP + üretici) ya da "full" (+ cihaz adı, MAC)
+detail = "minimal"              # "minimal" (IP + üretici) ya da "full" (+ verdiğiniz ad, cihaz adı, MAC)
 events = ["new"]                # "new", "back", "ip_changed" seçeneklerinden istedikleriniz
 ```
 

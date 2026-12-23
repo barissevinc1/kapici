@@ -34,6 +34,15 @@ Her tarama yerel bir envantere kaydedilir (`~/.local/share/kapici/kapici.db`, ya
 
 Kapıcı her cihaz için üreticiyi (Scapy ile gelen çevrimdışı OUI veritabanından) ve hostname'i de gösterir (ters DNS sorgusu, bilgisayarının zaten kullandığı DNS sunucusuna sorulur; `--no-resolve` ile kapatılır). Telefonlar ve dizüstü bilgisayarlar çoğu zaman rastgele "özel" MAC adresi kullanır: bunlar `(random MAC)` olarak işaretlenir ve adres değiştiğinde aynı cihaz yeniden `NEW` görünebilir.
 
+Listelerde tanıyabilmek için cihazlarınıza ad verin:
+
+```bash
+kapici name set 192.168.1.23 "Salon televizyonu"
+kapici name remove "Salon televizyonu"
+```
+
+Cihazı IP adresi, MAC adresi veya mevcut adıyla seçebilirsiniz. Birden fazla cihaz eşleşirse Kapıcı hiçbir şeyi değiştirmez ve eşleşenleri listeler. Rastgele adresi değiştiği için bir telefon yeniden `NEW` görünürse yeni kayda aynı adı verin. Ad vermek hiçbir uyarıyı susturmaz. Linux'ta taramayı `sudo` ile yapıyorsanız burada da `sudo` kullanın; zamanlanmış tarama kullanıyorsanız kendi hesabınızı kullanın.
+
 Kapıcı genel ağları ve /24'ten büyük ağları reddeder (/16'ya kadar izin vermek için `--allow-large`).
 
 Kapıcı ayrıca ev ağınıza kilitlidir. Kaydedilen ilk tarama ağı ve modeminizin IP ile MAC adresini kaydeder. Bundan sonra Kapıcı başka bir ağdayken (kafe, iş yeri) hiçbir şey taramaz: bir mesajla ve 5 çıkış koduyla durur. Bu özellikle dizüstü bilgisayarda önemlidir, çünkü zamanlanmış tarama aksi halde bulunduğunuz ağı tarardı. Kayıtlı ev ağını `kapici home` gösterir. Modeminizi değiştirirseniz `kapici home forget` çalıştırıp yeniden tarayın; cihaz envanteriniz korunur.
@@ -48,7 +57,7 @@ Her 15 dakikada bir kendiliğinden taramak için ilk taramanızdan sonra `kapici
 - Cihaz envanteri (MAC, IP, üretici, ilk/son görülme) SQLite'ta
 - Yeni cihaz bağlanınca ntfy ile bildirim (hazır)
 - Windows ve Linux'ta zamanlanmış tarama (hazır)
-- Tanıdık cihazlara takma ad verme
+- Tanıdık cihazlara takma ad verme (hazır)
 - CSV/JSON dışa aktarma ve yedekleme
 - İngilizce ve Türkçe arayüz
 

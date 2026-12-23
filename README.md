@@ -34,6 +34,15 @@ Each scan is saved to a local inventory (`~/.local/share/kapici/kapici.db`, read
 
 For each device Kapici also shows the manufacturer (from the offline OUI database that ships with Scapy) and the hostname (reverse DNS, asked of the DNS server your computer already uses; turn it off with `--no-resolve`). Phones and laptops often use a random "private" MAC address: these are marked `(random MAC)`, and such a device may show up as `NEW` again when its address changes.
 
+Give your devices names, so that you recognise them in the lists:
+
+```bash
+kapici name set 192.168.1.23 "Living room TV"
+kapici name remove "Living room TV"
+```
+
+You can pick a device by IP address, MAC address or its current name. If more than one matches, Kapici changes nothing and lists them. When a phone shows up as `NEW` because its random address changed, give the new entry the same name. A name never silences an alert. On Linux, use `sudo` here if you scan with `sudo`; if you use scheduled scans, use your own account.
+
 Kapici refuses public networks and anything larger than a /24 (use `--allow-large` for up to a /16).
 
 Kapici is also locked to your home network. The first saved scan records the network and your router's IP and MAC address. After that, Kapici scans nothing when it is on a different network (a café, an office): it stops with a message and exit code 5. This matters on a laptop, where a scheduled scan would otherwise sweep whatever network you are on. `kapici home` shows the recorded home network. If you replace your router, run `kapici home forget` and scan again; your device inventory is kept.
@@ -48,7 +57,7 @@ To scan every 15 minutes without thinking about it, run `kapici schedule install
 - Device inventory (MAC, IP, vendor, first/last seen) in SQLite
 - Notification via ntfy when a new device joins (available)
 - Scheduled scans on Windows and Linux (available)
-- Friendly names for known devices
+- Friendly names for known devices (available)
 - CSV/JSON export and backups
 - English and Turkish user interface
 
