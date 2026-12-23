@@ -253,3 +253,20 @@ def test_windows_ignores_xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     assert store.default_db_path().is_relative_to(tmp_path / "Local")
+
+
+def test_pending_events_and_mark_notified(conn: sqlite3.Connection) -> None:
+    store.record_scan(conn, NET, [dev("192.168.1.2", "aa:00:00:00:00:01")], now=T0)
+    info = {"aa:00:00:00:00:02": DeviceInfo(vendor="Apple", hostname="phone.lan", random_mac=False)}
+    store.record_scan(
+        conn,
+        NET,
+        [dev("192.168.1.2", "aa:00:00:00:00:01"), dev("192.168.1.3", "aa:00:00:00:00:02")],
+        now=T0 + timedelta(minutes=5),
+        info=info,
+    )
+    (pending,) = store.pending_events(conn)
+    assert (pending.type, pending.mac, pending.ip) == ("new", "aa:00:00:00:00:02", "192.168.1.3")
+    assert (pending.vendor, pending.hostname, pending.random_mac) == ("Apple", "phone.lan", False)
+    store.mark_notified(conn, [pending.id])
+    assert store.pending_events(conn) == []

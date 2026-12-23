@@ -321,3 +321,43 @@ def forget_home(conn: sqlite3.Connection) -> bool:
     """Clear the recorded home network. The inventory is kept."""
     with conn:
         return conn.execute("DELETE FROM home").rowcount > 0
+
+
+@dataclass(frozen=True)
+class PendingEvent:
+    """An event not yet notified, with the device details a message needs."""
+
+    id: int
+    type: str
+    mac: str
+    ip: str
+    old_ip: str | None
+    vendor: str | None
+    hostname: str | None
+    random_mac: bool
+
+
+def pending_events(conn: sqlite3.Connection) -> list[PendingEvent]:
+    """Events still waiting for a notification, oldest first."""
+    rows = conn.execute(
+        "SELECT e.id, e.type, e.mac, e.ip, e.old_ip, d.vendor, d.hostname, d.random_mac "
+        "FROM events e JOIN devices d ON d.mac = e.mac WHERE e.notified = 0 ORDER BY e.id"
+    ).fetchall()
+    return [
+        PendingEvent(
+            id=row["id"],
+            type=row["type"],
+            mac=row["mac"],
+            ip=row["ip"],
+            old_ip=row["old_ip"],
+            vendor=row["vendor"],
+            hostname=row["hostname"],
+            random_mac=bool(row["random_mac"]),
+        )
+        for row in rows
+    ]
+
+
+def mark_notified(conn: sqlite3.Connection, ids: Iterable[int]) -> None:
+    with conn:
+        conn.executemany("UPDATE events SET notified = 1 WHERE id = ?", [(i,) for i in ids])
