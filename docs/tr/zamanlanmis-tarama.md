@@ -48,7 +48,7 @@ Sık görülen nedenler:
 
 Servis, `sudo` kullandığınız hesapla çalışır, asla root olarak çalışmaz. Tek ek yetkisi `CAP_NET_RAW`'dır ve yalnızca Kapıcı'nın kendi veri klasörüne ve bir önbelleğe yazabilir.
 
-- `sudo kapici scan` envanterini root'un ev dizininde tutar, servis orayı okuyamaz. Kendi hesabınızda henüz envanter yoksa `schedule install`, root'un envanterini ve bildirim ayarlarını size kopyalamayı önerir. Root'taki kopya yedek olarak kalır.
+- `sudo kapici scan` envanterini root'un ev dizininde tutar, servis orayı okuyamaz. Kendi hesabınızda henüz envanter yoksa ya da boşsa `schedule install`, root'un envanterini ve bildirim ayarlarını size kopyalamayı önerir. Root'taki kopya yedek olarak kalır.
 - Bundan sonra `sudo kapici scan` yine root'taki kopyayı kullanır. Elle tarama başlatmak için onun yerine `sudo systemctl start kapici-scan.service`, sonucu görmek için `kapici devices` kullanın.
 - `kapici home forget` komutundan sonra ya da modeminizi değiştirdiyseniz yeni ev ağını kendi envanterinize kaydedin: `sudo kapici scan --db ~/.local/share/kapici/kapici.db`.
 - Servis `KAPICI_NTFY_TOKEN` gibi ortam değişkenlerini ya da özel bir `XDG_DATA_HOME` değerini görmez. Token'ı ayar dosyasına yazın.

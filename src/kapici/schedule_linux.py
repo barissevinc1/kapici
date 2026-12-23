@@ -51,6 +51,8 @@ Type=oneshot
 User={user}
 ExecStart={_quote(program, command=True)} {ARGUMENTS}
 TimeoutStartSec=10min
+StandardOutput=null
+StandardError=null
 AmbientCapabilities=CAP_NET_RAW
 CapabilityBoundingSet=CAP_NET_RAW
 NoNewPrivileges=yes

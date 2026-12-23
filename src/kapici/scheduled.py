@@ -54,8 +54,11 @@ def run(perform: Callable[[], int]) -> int:
     state = runlog.after(runlog.load_state(folder), result, now)
     try:
         runlog.save_state(folder, state)
-        if result is not Result.AWAY and runlog.needs_alert(state) and _send_alert(result):
+        if result is not Result.AWAY and runlog.needs_alert(state):
+            # Remember it before sending: a failed save must not make the alert repeat.
             runlog.save_state(folder, replace(state, alerted=True))
+            if not _send_alert(result):
+                runlog.save_state(folder, state)
     except OSError:
         # Without a saved state an alert could not be remembered and would repeat every run.
         return code or 4

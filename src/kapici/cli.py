@@ -5,8 +5,10 @@ User-facing strings are in English for now; Turkish translations are planned (se
 
 from __future__ import annotations
 
+import contextlib
 import io
 import os
+import shlex
 import sqlite3
 import sys
 from collections.abc import Iterator
@@ -153,7 +155,10 @@ def scan(
             target, None, timeout, True, None, True, resolve, send_notifications, record_home=False
         )
 
-    raise typer.Exit(code=scheduled.run(perform))
+    # Nobody reads this output, and systemd would keep the addresses in it in its journal.
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        code = scheduled.run(perform)
+    raise typer.Exit(code=code)
 
 
 def _perform_scan(
@@ -211,7 +216,8 @@ def _perform_scan(
 
     typer.echo(f"Scanning {target} ...", err=True)
     try:
-        devices = scanner.arp_scan(target, iface=interface, timeout=timeout)
+        # Always the interface the router was checked on: Scapy's own default can be another one.
+        devices = scanner.arp_scan(target, iface=interface or gateway.iface, timeout=timeout)
     except scanner.ScanPermissionError as exc:
         typer.echo(f"Error: {exc}", err=True)
         raise typer.Exit(code=3) from exc
@@ -412,7 +418,15 @@ def schedule_check() -> None:
     """Show what a scheduled scan of this account would use; fail if it could not scan."""
     home = _read_home(None, create=False)
     if home is None:
-        command = "kapici scan" if system.is_windows() else "sudo kapici scan"
+        command = "kapici scan"
+        if not system.is_windows():
+            command = "sudo kapici scan"
+            path = store.default_db_path()
+            if path.exists():
+                with _open_store(path) as conn:
+                    if store.list_devices(conn):
+                        # In use, so root's inventory will not be copied over it.
+                        command += f" --db {shlex.quote(str(path))}"
         typer.echo(
             "Error: no home network is recorded, and a scheduled scan never records one. "
             f"Run `{command}` at home first.",
@@ -429,7 +443,7 @@ def _prepare_linux_account() -> None:
 
     user = schedule_linux.target_user()
     root_home = Path("~root").expanduser()
-    if handover.needed(root_home, Path(user.pw_dir)) and typer.confirm(
+    if handover.needed(root_home, user) and typer.confirm(
         f"Scheduled scans run as {user.pw_name}, but the inventory belongs to root. "
         f"Copy it and the notification settings to {user.pw_name}? Root's copy stays.",
         default=True,

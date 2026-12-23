@@ -47,6 +47,7 @@ def test_service_has_only_net_raw() -> None:
     assert "CapabilityBoundingSet=CAP_NET_RAW" in lines
     assert "NoNewPrivileges=yes" in lines
     assert "ProtectSystem=strict" in lines
+    assert "StandardOutput=null" in lines and "StandardError=null" in lines
     assert 'ReadWritePaths="/home/baris/data"' in lines
 
 

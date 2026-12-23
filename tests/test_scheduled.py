@@ -65,12 +65,12 @@ def test_scheduled_scans_recorded_network(monkeypatch: pytest.MonkeyPatch, cidr:
     seen: list[Any] = []
 
     def fake_scan(target: Any, **kwargs: Any) -> list[scanner.Device]:
-        seen.append(target)
+        seen.append((target, kwargs["iface"]))
         return ONE
 
     monkeypatch.setattr(scanner, "arp_scan", fake_scan)
     assert runner.invoke(app, ["scan", "--scheduled"]).exit_code == 0
-    assert seen == [home]
+    assert seen == [(home, ROUTER.iface)]  # the interface the router was checked on
     state = runlog.load_state(folder())
     assert (state.last_result, state.failures) == (Result.OK, 0)
     assert "ok 1 devices" in (folder() / runlog.LOG_FILE).read_text()
@@ -126,6 +126,16 @@ def test_scheduled_conflicts(monkeypatch: pytest.MonkeyPatch, extra: list[str]) 
     assert result.exit_code == 2
     assert "--scheduled" in result.output
     assert runlog.load_state(folder()) == State()
+
+
+@pytest.mark.parametrize("router", ["00:11:22:33:44:55", "66:55:44:33:22:11"])
+def test_scheduled_prints_no_addresses(monkeypatch: pytest.MonkeyPatch, router: str) -> None:
+    # systemd keeps everything a service prints in the journal.
+    record_home()
+    monkeypatch.setattr(
+        scanner, "probe_gateway", lambda **kw: scanner.Gateway(ROUTER.ip, router, "eth0")
+    )
+    assert runner.invoke(app, ["scan", "--scheduled"]).output == ""
 
 
 def test_scheduled_without_console(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -202,6 +212,21 @@ def test_alert_retried_until_accepted(posts: Posts) -> None:
     posts.fail = False
     fail(2)
     assert len(posts.calls) == 2  # refused at 3, accepted at 4, silent at 5
+
+
+def test_alert_never_repeats_when_it_cannot_be_remembered(
+    posts: Posts, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = runlog.save_state
+
+    def locked(where: Path, state: State) -> None:
+        if state.alerted:
+            raise PermissionError("held by a virus scanner")
+        real(where, state)
+
+    monkeypatch.setattr(runlog, "save_state", locked)
+    fail(6)
+    assert len(posts.calls) <= 1
 
 
 def test_no_alert_when_away(posts: Posts) -> None:

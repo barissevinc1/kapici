@@ -218,6 +218,21 @@ def test_backend_error_exits_7_without_traceback(backend: Backend, command: str)
     assert isinstance(result.exception, SystemExit)
 
 
+def test_check_names_the_inventory_that_lacks_a_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "is_windows", lambda: False)
+    path = store.default_db_path()
+    conn = store.open_db(path)
+    with conn:
+        conn.execute(
+            "INSERT INTO devices (mac, last_ip, first_seen, last_seen) VALUES "
+            "('m', '192.168.1.5', '2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')"
+        )
+    conn.close()
+    result = call("check")
+    assert result.exit_code == 7
+    assert f"sudo kapici scan --db {path}" in result.output.replace("\n", "")
+
+
 def test_check_is_hidden() -> None:
     lines = call("--help").output
     assert "install" in lines and "check" not in lines

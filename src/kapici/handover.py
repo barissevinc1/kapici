@@ -22,8 +22,20 @@ _DB = Path(".local/share/kapici/kapici.db")
 _CONFIG = Path(".config/kapici/config.toml")
 
 
-def needed(root_home: Path, user_home: Path) -> bool:
-    return (root_home / _DB).exists() and not (user_home / _DB).exists()
+def needed(root_home: Path, user: struct_passwd) -> bool:
+    """Whether root has an inventory and the user has none, or one that was never used."""
+    path = Path(user.pw_dir) / _DB
+    return (root_home / _DB).exists() and as_user(user, lambda: _check_unused(path))
+
+
+def _check_unused(path: Path) -> None:
+    """Raise if there is an inventory with something in it, or one that cannot be read."""
+    if not os.path.lexists(path):
+        return
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as conn:
+        for table in ("devices", "home"):
+            if conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]:  # noqa: S608
+                raise FileExistsError(path)
 
 
 def _snapshot(path: Path) -> bytes:
@@ -73,7 +85,11 @@ def copy_to_user(root_home: Path, user: struct_passwd) -> None:
     def write() -> None:
         if config is not None and not os.path.lexists(home / _CONFIG):
             _write_new(home / _CONFIG, config)
-        _write_new(home / _DB, database)
+        path = home / _DB
+        _check_unused(path)
+        if os.path.lexists(path):
+            os.replace(path, path.with_name(path.name + ".empty"))
+        _write_new(path, database)
 
     if not as_user(user, write):
         raise ScheduleError(f"The inventory could not be copied to {home}.")

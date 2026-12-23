@@ -48,7 +48,7 @@ Common causes:
 
 The service runs as the account you used `sudo` from, never as root. It has one extra right, `CAP_NET_RAW`, and can write only to Kapici's own data folder and a cache.
 
-- `sudo kapici scan` keeps its inventory in root's home, where the service cannot read it. If your own account has no inventory yet, `schedule install` offers to copy root's inventory and notification settings to you. Root's copy stays as a backup.
+- `sudo kapici scan` keeps its inventory in root's home, where the service cannot read it. If your own account has no inventory yet, or an empty one, `schedule install` offers to copy root's inventory and notification settings to you. Root's copy stays as a backup.
 - After that, `sudo kapici scan` would still use root's copy. To start a scan by hand, use `sudo systemctl start kapici-scan.service` instead, and `kapici devices` to see the result.
 - After `kapici home forget`, or if you replaced your router, record the new home in your own inventory: `sudo kapici scan --db ~/.local/share/kapici/kapici.db`.
 - The service does not see environment variables such as `KAPICI_NTFY_TOKEN` or a custom `XDG_DATA_HOME`. Put the token in the config file.

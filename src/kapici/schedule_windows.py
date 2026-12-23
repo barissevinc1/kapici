@@ -7,6 +7,7 @@ elevated. Only the task's own XML is read back, never schtasks' messages, which 
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import re
 import subprocess
@@ -21,16 +22,22 @@ from kapici.schedule import Job, ScheduleError
 
 ARGUMENTS = "-P -m kapici scan --scheduled"
 _NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+# HRESULTs for "file not found" and "path not found".
+_NOT_FOUND = {0x80070002, 0x80070003}
 _DURATION = re.compile(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?")
 
 
 def task_xml(program: str, user: str, minutes: int) -> str:
     # The defaults would skip runs on battery. A trigger with a past start and endless
     # repetition needs no administrator rights, unlike a sign-in trigger.
+    # The path is also kept in ASCII, because schtasks prints the task in a code page that
+    # may not have every letter of it.
+    note = escape(json.dumps(program))
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Description>Kapici: scans your own home network for new devices.</Description>
+    <Documentation>{note}</Documentation>
   </RegistrationInfo>
   <Triggers>
     <TimeTrigger>
@@ -151,17 +158,27 @@ def _minutes(duration: str) -> int:
     return days * 1440 + hours * 60 + minutes
 
 
-def query() -> Job | None:
-    result = _run(["/Query", "/TN", task_name(_user()), "/XML"])
-    if result.returncode != 0:
+def _task() -> bytes | None:
+    """The installed task as XML; None only if Windows says that there is no such task."""
+    result = _run(["/Query", "/TN", task_name(_user()), "/XML", "/HRESULT"])
+    if result.returncode & 0xFFFFFFFF in _NOT_FOUND:
         return None
-    text = _decode(result.stdout)
+    if result.returncode != 0:
+        raise ScheduleError(f"Windows could not look up the task. {_message(result)}")
+    return result.stdout
+
+
+def query() -> Job | None:
+    output = _task()
+    if output is None:
+        return None
+    text = _decode(output)
     try:
         # The XML names an encoding that the output does not have, so drop that line.
         root = ET.fromstring(re.sub(r"^\s*<\?xml.*?\?>", "", text, count=1))  # noqa: S314
-        command = root.findtext("t:Actions/t:Exec/t:Command", None, _NS)
+        command = json.loads(root.findtext("t:RegistrationInfo/t:Documentation", "", _NS))
         interval = root.findtext("t:Triggers/t:TimeTrigger/t:Repetition/t:Interval", None, _NS)
-        if command is None or interval is None:
+        if not isinstance(command, str) or interval is None:
             raise ValueError("incomplete task")
         return Job(program=command, minutes=_minutes(interval))
     except (ET.ParseError, ValueError) as exc:
@@ -172,7 +189,7 @@ def query() -> Job | None:
 
 def remove() -> bool:
     name = task_name(_user())
-    if _run(["/Query", "/TN", name]).returncode != 0:
+    if _task() is None:
         return False
     result = _run(["/Delete", "/TN", name, "/F"])
     if result.returncode != 0:

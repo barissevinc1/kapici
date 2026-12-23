@@ -133,8 +133,30 @@ def test_query_reads_normalised_intervals(
     assert job is not None and job.minutes == minutes
 
 
-def test_query_not_installed(ready: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    use(monkeypatch, Fake({"/Query": 1}, "HATA: Sistem belirtilen dosyayı bulamıyor.".encode()))
+def test_query_reads_program_the_code_page_cannot_show(
+    ready: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = win.task_xml(ODD, USER, 15).encode("cp437", "replace")
+    use(monkeypatch, Fake(output=output))
+    monkeypatch.setattr(win, "_console_encoding", lambda: "cp437")
+    assert win.query() == Job(program=ODD, minutes=15)
+
+
+@pytest.mark.parametrize("code", [1, 0x80070005, -2147024891])
+def test_query_errors_are_not_mistaken_for_absence(
+    ready: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    fake = use(monkeypatch, Fake({"/Query": code}))
+    with pytest.raises(ScheduleError):
+        win.query()
+    with pytest.raises(ScheduleError):
+        win.remove()
+    assert all(c[0] == "/Query" for c in fake.calls)
+
+
+@pytest.mark.parametrize("code", [0x80070002, -2147024894])
+def test_query_not_installed(ready: Path, monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    use(monkeypatch, Fake({"/Query": code}, "HATA: Sistem belirtilen dosyayı bulamıyor.".encode()))
     assert win.query() is None
 
 
@@ -151,7 +173,7 @@ def test_remove(ready: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_remove_when_absent_returns_false(ready: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = use(monkeypatch, Fake({"/Query": 1}))
+    fake = use(monkeypatch, Fake({"/Query": 0x80070002}))
     assert win.remove() is False
     assert all(c[0] != "/Delete" for c in fake.calls)
 

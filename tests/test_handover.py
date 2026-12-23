@@ -49,14 +49,37 @@ def me(home: Path) -> Any:
     return pwd.struct_passwd(entry)
 
 
+@not_root
 def test_needed(tmp_path: Path) -> None:
     a, b, c = tmp_path / "a", tmp_path / "b", tmp_path / "c"
     make_db(a)
     make_db(b)
-    assert handover.needed(a, c) is True
-    assert handover.needed(a, b) is False
-    assert handover.needed(c, a) is False
-    assert handover.needed(c, tmp_path / "d") is False
+    assert handover.needed(a, me(c)) is True
+    assert handover.needed(a, me(b)) is False
+    assert handover.needed(c, me(a)) is False
+    assert handover.needed(c, me(tmp_path / "d")) is False
+
+
+@not_root
+def test_empty_inventory_of_the_user_is_replaced(homes: tuple[Path, Path]) -> None:
+    # `kapici devices` without sudo creates an empty inventory.
+    root, user = homes
+    store.open_db(user / DB).close()
+    assert handover.needed(root, me(user)) is True
+    handover.copy_to_user(root, me(user))
+    conn = store.open_db(user / DB)
+    assert conn.execute("SELECT count(*) FROM devices").fetchone()[0] == 1
+    assert (user / DB).with_name("kapici.db.empty").exists()
+
+
+@not_root
+def test_used_inventory_of_the_user_is_never_replaced(homes: tuple[Path, Path]) -> None:
+    root, user = homes
+    before = make_db(user).read_bytes()
+    assert handover.needed(root, me(user)) is False
+    with pytest.raises(ScheduleError):
+        handover.copy_to_user(root, me(user))
+    assert (user / DB).read_bytes() == before
 
 
 @not_root
@@ -125,7 +148,7 @@ def test_half_written_copy_is_removed(
     monkeypatch.setattr(handover.os, "fdopen", full_disk)
     with pytest.raises(ScheduleError):
         handover.copy_to_user(root, me(user))
-    assert handover.needed(root, user) is True
+    assert handover.needed(root, me(user)) is True
 
 
 @pytest.mark.skipif(os.getuid() == 0 or not hasattr(os, "fork"), reason="needs a normal user")

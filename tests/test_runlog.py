@@ -1,4 +1,5 @@
 import json
+import os
 import stat
 import sys
 from datetime import UTC, datetime, timedelta
@@ -34,6 +35,21 @@ def test_away_keeps_failures() -> None:
 def test_each_failure_counts(result: Result) -> None:
     state = runlog.after(State(last_success=T0, failures=1), result, T0)
     assert (state.failures, state.last_result, state.last_success) == (2, result, T0)
+
+
+def test_state_file_held_for_a_moment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real, tries = os.replace, []
+
+    def held(source: Path, target: Path) -> None:
+        tries.append(1)
+        if len(tries) < 3:
+            raise PermissionError("held by a virus scanner")
+        real(source, target)
+
+    monkeypatch.setattr(runlog.os, "replace", held)
+    monkeypatch.setattr(runlog.time, "sleep", lambda seconds: None)
+    runlog.save_state(tmp_path, State(failures=2))
+    assert runlog.load_state(tmp_path).failures == 2
 
 
 def test_alert_needed_at_three_until_alerted() -> None:

@@ -30,6 +30,21 @@ def test_windows_task_roundtrip(monkeypatch: pytest.MonkeyPatch) -> None:
     assert schedule_windows.query() is None
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Task Scheduler")
+def test_windows_task_with_turkish_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    name = f"Kapici CI {uuid.uuid4()}"
+    program = tmp_path / "Barış Ş & Co" / "pythonw.exe"
+    program.parent.mkdir()
+    program.touch()
+    monkeypatch.setattr(schedule_windows, "task_name", lambda user: name)
+    monkeypatch.setattr(schedule_windows, "program", lambda: program)
+    try:
+        schedule_windows.install(1440)
+        assert schedule_windows.query() == Job(str(program), 1440)
+    finally:
+        schedule_windows.remove()
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="systemd")
 def test_units_pass_systemd_verify(tmp_path: Path) -> None:
     folder = tmp_path / "a folder with 100% ş"
