@@ -29,6 +29,20 @@ py -m venv .venv
 
 If Kapici says it needs Npcap, check step 2. If you chose admin-only mode, open PowerShell with **Run as administrator** and run the command again.
 
+## If your security software reacts
+
+Antivirus and endpoint-protection software (Kaspersky, for example) may flag Kapici the first time it runs. Two things are behind this, and neither means Kapici is malware:
+
+- **An unknown program.** `kapici.exe` in `.venv\Scripts` is a small launcher that pip creates while installing. It is unsigned and unique to your computer, so reputation services have never seen it. Kaspersky, for example, puts it in a "Low Restricted" group with the reason "trust group cannot be determined". `python.exe` itself is signed by the Python Software Foundation and is normally trusted.
+- **Network scanning.** Kapici sends an ARP request to every address on your network, a few milliseconds apart. Some products recognise this pattern as a network scan.
+
+What we recommend:
+
+- If Kapici still works, leave the restriction in place. Kapici does not need the rights it takes away, and it keeps protecting you from other unknown programs. Do not move `kapici.exe` to a trusted group.
+- You can run Kapici through the signed Python instead of the launcher. It does exactly the same thing: `.venv\Scripts\python.exe -m kapici scan`.
+- If you must add an exception, keep it narrow: only `.venv\Scripts\python.exe` of this folder, and only for the detection you saw. Never exclude Python as a whole or an entire folder, because that hides every Python script from your security software.
+- Before allowing anything, read the detection name. An informational "restricted group" or "network scan" event is what is described above. Anything else (a named threat in a file you did not expect) deserves a closer look before you allow it.
+
 ## Where your data lives
 
 The inventory is stored in `%LOCALAPPDATA%\kapici\kapici.db`. This folder is inside your user profile: by default only you, SYSTEM and Administrators can read it. On Linux Kapici also sets owner-only file permissions; on Windows it relies on these profile permissions instead.
