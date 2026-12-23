@@ -1,4 +1,5 @@
 import ipaddress
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -526,3 +527,22 @@ def test_scan_no_save_shows_names_without_creating_an_inventory(
     assert runner.invoke(app, dry[:-1]).exit_code == 0
     assert runner.invoke(app, ["name", "set", "192.168.1.5", "Salon TV"]).exit_code == 0
     assert "Salon TV" in runner.invoke(app, dry).output
+
+
+def test_unreadable_names_do_not_stop_a_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config, notify
+
+    def locked(conn: sqlite3.Connection) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    config.init_notify_config()
+    posts = Posts()
+    monkeypatch.setattr(notify, "_http_post", posts)
+    monkeypatch.setattr(store, "get_aliases", locked)
+    result = _scan_twice(monkeypatch)
+    assert result.exit_code == 0
+    assert len(posts.calls) == 1
+    assert "Warning: could not read the device names" in result.output
+    assert "aa:bb:cc:dd:ee:02" in result.output
+    dry = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "--no-save"])
+    assert dry.exit_code == 0 and "aa:bb:cc:dd:ee:02" in dry.output

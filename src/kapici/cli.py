@@ -236,9 +236,9 @@ def _perform_scan(
                     "Kapici will only scan this network from now on.",
                     err=True,
                 )
-            aliases = store.get_aliases(conn)
             if send_notifications:
                 _notify_after_scan(conn)
+            aliases = _names_for_display(conn)
         for event in result.events:
             status.setdefault(event.mac, EVENT_LABELS[event.type])
         if result.baseline:
@@ -250,7 +250,7 @@ def _perform_scan(
 
     elif (db or store.default_db_path()).exists():
         with _open_store(db) as conn:
-            aliases = store.get_aliases(conn)
+            aliases = _names_for_display(conn)
 
     typer.echo(f"{'IP':<16} {'MAC':<18} {'STATUS':<11} DEVICE")
     for device in devices:
@@ -286,6 +286,15 @@ def devices(db: DbOption = None) -> None:
             f"{d.mac:<18} {d.last_ip:<16} {_local(d.first_seen):<17} "
             f"{_local(d.last_seen):<17} {about}".rstrip()
         )
+
+
+def _names_for_display(conn: sqlite3.Connection) -> dict[str, str]:
+    """The device names; a problem here is a warning, never a failed scan."""
+    try:
+        return store.get_aliases(conn)
+    except sqlite3.Error as exc:
+        typer.echo(f"Warning: could not read the device names: {exc}", err=True)
+        return {}
 
 
 def _notify_after_scan(conn: sqlite3.Connection) -> None:
@@ -629,13 +638,22 @@ def _remove_run_files(folder: Path) -> bool:
 
 @contextmanager
 def _open_existing_store(db: Path | None) -> Iterator[sqlite3.Connection]:
-    """Like _open_store, but never creates an inventory."""
+    """Like _open_store, but never creates an inventory; later problems also end cleanly."""
     path = db or store.default_db_path()
-    if not path.exists():
+    try:
+        missing = not path.exists()
+    except OSError as exc:
+        typer.echo(f"Error: cannot open the inventory at {path}: {exc}", err=True)
+        raise typer.Exit(code=4) from exc
+    if missing:
         typer.echo("Error: there is no inventory yet. Run `kapici scan` first.", err=True)
         raise typer.Exit(code=2)
-    with _open_store(path) as conn:
-        yield conn
+    try:
+        with _open_store(path) as conn:
+            yield conn
+    except sqlite3.Error as exc:
+        typer.echo(f"Error: cannot use the inventory at {path}: {exc}", err=True)
+        raise typer.Exit(code=4) from exc
 
 
 def _read_home(db: Path | None, *, create: bool) -> store.Home | None:

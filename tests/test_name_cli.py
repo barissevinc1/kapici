@@ -1,5 +1,6 @@
 import io
 import ipaddress
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -142,3 +143,39 @@ def test_name_output_in_a_poor_code_page(two: None, monkeypatch: pytest.MonkeyPa
     assert exc.value.code in (0, None)
     stream.flush()
     assert b"Named: I??k" in raw.getvalue()
+
+
+@pytest.mark.parametrize("args", [("set", ONE, "TV"), ("remove", ONE)])
+@pytest.mark.parametrize("broken", ["list_devices", "set_alias"])
+def test_inventory_trouble_after_opening_exits_4(
+    two: None, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...], broken: str
+) -> None:
+    call("set", ONE, "Eski")
+
+    def locked(*_: Any) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(store, broken, locked)
+    result = call(*args)
+    assert result.exit_code == 4
+    assert "database is locked" in result.output
+    assert "Named" not in result.output and "removed" not in result.output
+
+
+def test_damaged_pages_exit_4(two: None) -> None:
+    path = store.default_db_path()
+    content = path.read_bytes()
+    path.write_bytes(content[:4096] + b"\xff" * (len(content) - 4096))
+    result = call("set", ONE, "TV")
+    assert result.exit_code == 4
+    assert "Error:" in result.output
+
+
+def test_folder_without_permission_exits_4(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(self: Path, **_: Any) -> bool:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "exists", refuse)
+    result = call("set", ONE, "TV")
+    assert result.exit_code == 4
+    assert "Error:" in result.output
