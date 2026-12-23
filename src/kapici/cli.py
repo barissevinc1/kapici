@@ -24,6 +24,7 @@ from kapici import (
     config,
     enrich,
     handover,
+    names,
     notify,
     runlog,
     scanner,
@@ -297,6 +298,71 @@ def _notify_after_scan(conn: sqlite3.Connection) -> None:
         typer.echo(f"Notification sent ({sent} device(s)).", err=True)
 
 
+name_app = typer.Typer(help="Give your devices names.", no_args_is_help=True)
+app.add_typer(name_app, name="name")
+
+DeviceArgument = Annotated[
+    str, typer.Argument(metavar="DEVICE", help="IP address, MAC address or current name.")
+]
+
+
+@name_app.command("set")
+def name_set(
+    device: DeviceArgument,
+    name: Annotated[
+        str, typer.Argument(metavar="NAME", help=f"Up to {names.MAX_LENGTH} characters.")
+    ],
+    db: DbOption = None,
+) -> None:
+    """Name a device, or change its name."""
+    try:
+        new = names.clean_name(name)
+    except names.UnusableNameError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    with _open_existing_store(db) as conn:
+        found = _pick_device(conn, device)
+        store.set_alias(conn, found.mac, new)
+    typer.echo(f"Named: {new}")
+    typer.echo(_device_line(found))
+    if found.alias and found.alias != new:
+        typer.echo(f"Previous name: {found.alias}")
+
+
+@name_app.command("remove")
+def name_remove(device: DeviceArgument, db: DbOption = None) -> None:
+    """Remove the name of a device. The device stays in the inventory."""
+    with _open_existing_store(db) as conn:
+        found = _pick_device(conn, device)
+        if found.alias:
+            store.set_alias(conn, found.mac, None)
+    typer.echo(f"Name removed: {found.alias}" if found.alias else "This device has no name.")
+    typer.echo(_device_line(found))
+
+
+def _device_line(d: store.InventoryDevice) -> str:
+    about = _describe(d.vendor, d.hostname, d.random_mac)
+    return f"  {d.mac}  {d.last_ip:<15}  last seen {_local(d.last_seen)}  {about}".rstrip()
+
+
+def _pick_device(conn: sqlite3.Connection, wanted: str) -> store.InventoryDevice:
+    """The one device `wanted` means; when that is not certain, stop."""
+    found = names.find_devices(store.list_devices(conn), wanted)
+    if len(found) == 1:
+        return found[0]
+    if found:
+        typer.echo("Error: several devices match, so nothing was changed:", err=True)
+        for d in found:
+            typer.echo(_device_line(d), err=True)
+        typer.echo("Use the MAC address of the one you mean.", err=True)
+    else:
+        typer.echo(
+            "Error: no known device matches. `kapici devices` lists them all.",
+            err=True,
+        )
+    raise typer.Exit(code=2)
+
+
 notify_app = typer.Typer(help="Set up and test push notifications (ntfy).")
 app.add_typer(notify_app, name="notify")
 
@@ -552,6 +618,17 @@ def _remove_run_files(folder: Path) -> bool:
     except OSError:
         return False
     return True
+
+
+@contextmanager
+def _open_existing_store(db: Path | None) -> Iterator[sqlite3.Connection]:
+    """Like _open_store, but never creates an inventory."""
+    path = db or store.default_db_path()
+    if not path.exists():
+        typer.echo("Error: there is no inventory yet. Run `kapici scan` first.", err=True)
+        raise typer.Exit(code=2)
+    with _open_store(path) as conn:
+        yield conn
 
 
 def _read_home(db: Path | None, *, create: bool) -> store.Home | None:
