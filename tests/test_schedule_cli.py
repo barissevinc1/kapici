@@ -218,6 +218,7 @@ def test_backend_error_exits_7_without_traceback(backend: Backend, command: str)
     assert isinstance(result.exception, SystemExit)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux message")
 def test_check_names_the_inventory_that_lacks_a_home(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(system, "is_windows", lambda: False)
     path = store.default_db_path()
