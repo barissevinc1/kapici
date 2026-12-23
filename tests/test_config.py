@@ -11,11 +11,6 @@ from kapici import config, system
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 
 
-@pytest.fixture(autouse=True)
-def linux(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(system, "is_windows", lambda: False)
-
-
 def write(path: Path, text: str, mode: int = 0o600) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
