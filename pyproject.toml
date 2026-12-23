@@ -63,4 +63,5 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra -m 'not real_scheduler'"
+markers = ["real_scheduler: uses the scheduler of this machine; run in CI"]

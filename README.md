@@ -4,7 +4,7 @@
 
 Kapici (from Turkish *kapıcı*, "doorkeeper") scans **your own** home network on a schedule, keeps an inventory of the devices it sees, and alerts you when a device it has never seen before joins.
 
-> **Status:** early development. `kapici scan` lists the devices on your network and records them in an inventory, and it can send a push notification when a new device joins (see [docs/notifications.md](docs/notifications.md)). Scheduled scans are not there yet.
+> **Status:** early development. `kapici scan` lists the devices on your network and records them in an inventory, and it can send a push notification when a new device joins (see [docs/notifications.md](docs/notifications.md)). It can also scan by itself while your computer is on (see [docs/scheduled-scans.md](docs/scheduled-scans.md)).
 
 ## Use it only on your own network
 
@@ -28,7 +28,7 @@ sudo kapici scan
 sudo kapici scan --network 192.168.1.0/24
 ```
 
-ARP scanning needs raw socket access, so for now `kapici scan` runs with `sudo`. A setup that runs without root, with only the `CAP_NET_RAW` capability, will come with the systemd service (planned for week 7). Avoid running `setcap` on your system-wide Python: that would give every Python script on the machine raw socket access.
+ARP scanning needs raw socket access, so `kapici scan` runs with `sudo`. Scheduled scans do not run as root: their systemd service has only the `CAP_NET_RAW` capability. Avoid running `setcap` on your system-wide Python: that would give every Python script on the machine raw socket access.
 
 Each scan is saved to a local inventory (`~/.local/share/kapici/kapici.db`, readable only by you; with `sudo` it lives in root's home). The first scan that finds devices becomes your starting inventory and raises no alerts. After that, `kapici scan` marks devices as `NEW`, `BACK` (away for more than 24 hours) or `IP CHANGED`. Use `--no-save` to scan without recording anything, and `kapici devices` to list everything Kapici has seen. Individual sightings are deleted after 30 days.
 
@@ -40,11 +40,14 @@ Kapici is also locked to your home network. The first saved scan records the net
 
 To get a push notification on your phone when a new device joins, run `kapici notify init` and follow [docs/notifications.md](docs/notifications.md).
 
+To scan every 15 minutes without thinking about it, run `kapici schedule install` (with `sudo` on Linux) after your first scan. See [docs/scheduled-scans.md](docs/scheduled-scans.md).
+
 ## Planned features (v0.1)
 
 - ARP scan of the local subnet
 - Device inventory (MAC, IP, vendor, first/last seen) in SQLite
 - Notification via ntfy when a new device joins (available)
+- Scheduled scans on Windows and Linux (available)
 - Friendly names for known devices
 - CSV/JSON export and backups
 - English and Turkish user interface

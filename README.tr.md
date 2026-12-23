@@ -4,7 +4,7 @@
 
 Kapıcı, **kendi** ev ağınızdaki cihazları düzenli olarak tarar, bir envanter tutar ve daha önce görülmemiş bir cihaz bağlandığında sizi uyarır.
 
-> **Durum:** Geliştirme aşamasında. `kapici scan` ağındaki cihazları listeliyor ve envantere kaydediyor, yeni bir cihaz bağlandığında telefonunuza bildirim de gönderebiliyor ([docs/tr/bildirimler.md](docs/tr/bildirimler.md)). Zamanlanmış tarama henüz yok.
+> **Durum:** Geliştirme aşamasında. `kapici scan` ağındaki cihazları listeliyor ve envantere kaydediyor, yeni bir cihaz bağlandığında telefonunuza bildirim de gönderebiliyor ([docs/tr/bildirimler.md](docs/tr/bildirimler.md)). Bilgisayarınız açıkken kendi kendine de tarayabiliyor ([docs/tr/zamanlanmis-tarama.md](docs/tr/zamanlanmis-tarama.md)).
 
 ## Yalnızca kendi ağınızda kullanın
 
@@ -28,7 +28,7 @@ sudo kapici scan
 sudo kapici scan --network 192.168.1.0/24
 ```
 
-ARP taraması ham soket erişimi ister, bu yüzden şimdilik `kapici scan` komutu `sudo` ile çalışır. Root olmadan, yalnızca `CAP_NET_RAW` yetkisiyle çalışan kurulum systemd servisiyle birlikte gelecek (Hafta 7). Sistemdeki Python'a `setcap` uygulamaktan kaçın: bu, makinedeki her Python betiğine ham soket erişimi verir.
+ARP taraması ham soket erişimi ister, bu yüzden `kapici scan` komutu `sudo` ile çalışır. Zamanlanmış taramalar root olarak çalışmaz: systemd servisinin yalnızca `CAP_NET_RAW` yetkisi vardır. Sistemdeki Python'a `setcap` uygulamaktan kaçın: bu, makinedeki her Python betiğine ham soket erişimi verir.
 
 Her tarama yerel bir envantere kaydedilir (`~/.local/share/kapici/kapici.db`, yalnızca senin okuyabileceğin izinlerle; `sudo` ile çalışınca root'un ev dizininde durur). Cihaz bulan ilk tarama başlangıç envanteri olur ve uyarı üretmez. Sonrasında `kapici scan` cihazları `NEW` (yeni), `BACK` (24 saatten uzun süre yoktu) veya `IP CHANGED` (IP değişti) olarak işaretler. Hiçbir şey kaydetmeden taramak için `--no-save`, Kapıcı'nın gördüğü tüm cihazları listelemek için `kapici devices` kullanılır. Tek tek görülme kayıtları 30 gün sonra silinir.
 
@@ -40,11 +40,14 @@ Kapıcı ayrıca ev ağınıza kilitlidir. Kaydedilen ilk tarama ağı ve modemi
 
 Yeni bir cihaz bağlandığında telefonunuza bildirim almak için `kapici notify init` çalıştırın ve [docs/tr/bildirimler.md](docs/tr/bildirimler.md) rehberini izleyin.
 
+Her 15 dakikada bir kendiliğinden taramak için ilk taramanızdan sonra `kapici schedule install` çalıştırın (Linux'ta `sudo` ile). Bkz. [docs/tr/zamanlanmis-tarama.md](docs/tr/zamanlanmis-tarama.md).
+
 ## Planlanan özellikler (v0.1)
 
 - Yerel alt ağda ARP taraması
 - Cihaz envanteri (MAC, IP, üretici, ilk/son görülme) SQLite'ta
 - Yeni cihaz bağlanınca ntfy ile bildirim (hazır)
+- Windows ve Linux'ta zamanlanmış tarama (hazır)
 - Tanıdık cihazlara takma ad verme
 - CSV/JSON dışa aktarma ve yedekleme
 - İngilizce ve Türkçe arayüz

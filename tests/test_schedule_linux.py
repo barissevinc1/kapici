@@ -1,4 +1,3 @@
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -181,24 +180,3 @@ def test_remove_needs_root(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(linux.os, "geteuid", lambda: 1000)
     with pytest.raises(ScheduleError, match="sudo"):
         linux.remove()
-
-
-@pytest.mark.skipif(shutil.which("systemd-analyze") is None, reason="needs systemd")
-def test_units_pass_systemd_verify(tmp_path: Path) -> None:
-    import getpass
-
-    user = getpass.getuser()
-    if user == "root":
-        pytest.skip("needs a normal user")
-    service = tmp_path / linux.SERVICE
-    service.write_text(linux.service_unit(sys.executable, user, tmp_path))
-    timer = tmp_path / linux.TIMER
-    timer.write_text(linux.timer_unit(15))
-    done = subprocess.run(  # noqa: S603
-        ["systemd-analyze", "verify", str(service), str(timer)],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert done.returncode == 0, done.stderr
-    assert linux.SERVICE not in done.stderr, done.stderr

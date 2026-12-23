@@ -15,7 +15,7 @@ Download the installer from [npcap.com](https://npcap.com/#download) and run it.
 - Turn **off** "Install Npcap in WinPcap API-compatible Mode".
 - "Restrict Npcap driver's access to Administrators only" is your choice:
   - **On:** only a terminal opened with **Run as administrator** can send packets. Safer, because other programs running as you cannot use the driver either.
-  - **Off:** Kapici works from a normal terminal.
+  - **Off:** Kapici works from a normal terminal. Scheduled scans need this.
 
 ## 3. Install Kapici
 
@@ -58,4 +58,10 @@ If you paste output anywhere, hide the MAC addresses first: they count as person
 
 ## Scheduled scans
 
-Scheduled scans (Windows Task Scheduler) come in a later version. For now, run `kapici scan` yourself.
+After your first scan at home, run this in a normal PowerShell:
+
+```powershell
+.venv\Scripts\kapici schedule install
+```
+
+Kapici then scans every 15 minutes while you are signed in, without opening a window. This needs Npcap **without** the "Administrators only" restriction (step 2). See [scheduled-scans.md](scheduled-scans.md).
