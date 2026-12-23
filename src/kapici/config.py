@@ -131,9 +131,18 @@ def _check_server(value: object, path: Path, allow_http: bool, token: str | None
     if not isinstance(value, str):
         raise ConfigError(f"[notify] server in {path} must be a URL.")
     server = value.rstrip("/")
-    parts = urlsplit(server)
-    if parts.scheme not in ("https", "http") or not parts.netloc:
+    try:
+        parts = urlsplit(server)
+        host = parts.hostname
+    except ValueError:  # e.g. an unclosed "[" in an IPv6 address
+        host = None
+    if host is None or parts.scheme not in ("https", "http"):
         raise ConfigError(f"[notify] server in {path} must be an https:// URL.")
+    if "@" in parts.netloc:
+        raise ConfigError(
+            f"[notify] server in {path} must not contain a user name or password. "
+            f"Put an access token in {TOKEN_ENV} instead."
+        )
     if parts.scheme == "http":
         if token is not None:
             raise ConfigError(

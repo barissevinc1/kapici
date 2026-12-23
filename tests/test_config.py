@@ -180,3 +180,16 @@ def test_init_refuses_existing_section(cfg_path: Path) -> None:
     with pytest.raises(config.ConfigError, match="already"):
         config.init_notify_config(cfg_path)
     assert cfg_path.read_text() == '[notify]\ntopic = "t"\n'
+
+
+def test_credentials_in_server_url_refused(cfg_path: Path) -> None:
+    write(cfg_path, '[notify]\nserver = "https://me:hunter2@example.org"\ntopic = "t"\n')
+    with pytest.raises(config.ConfigError, match="KAPICI_NTFY_TOKEN") as exc:
+        config.load_notify_config(cfg_path)
+    assert "hunter2" not in str(exc.value)
+
+
+def test_malformed_server_url_is_config_error(cfg_path: Path) -> None:
+    write(cfg_path, '[notify]\nserver = "https://[broken"\ntopic = "t"\n')
+    with pytest.raises(config.ConfigError, match="https://"):
+        config.load_notify_config(cfg_path)
