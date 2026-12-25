@@ -15,6 +15,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from kapici import language
 from kapici.schedule import SYSTEM_PATH, Job, ScheduleError
 from kapici.texts import t
 
@@ -40,6 +41,15 @@ def _unquote(value: str) -> str:
     return re.sub(r"\\(.)", r"\1", value)
 
 
+def _locale() -> str:
+    """The language of the system for the service, which may not get the user's LANG.
+
+    One of two fixed values, never text from the environment. What the owner chose with
+    `kapici language` still wins, because Kapici reads the config before LANG.
+    """
+    return "tr_TR.UTF-8" if language.from_system(os.environ) == "tr" else "C.UTF-8"
+
+
 def service_unit(program: str, user: str, data_folder: Path) -> str:
     if user == "root" or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", user):
         raise ScheduleError(t("Scheduled scans cannot run as {user}.", user=repr(user)))
@@ -63,6 +73,7 @@ PrivateTmp=yes
 CacheDirectory=kapici
 CacheDirectoryMode=0700
 Environment=XDG_CACHE_HOME=/var/cache/kapici
+Environment=LANG={_locale()}
 """
 
 
@@ -146,7 +157,7 @@ def _run(args: list[str]) -> subprocess.CompletedProcess[bytes]:
 
 def run_as(user: struct_passwd, args: list[str]) -> subprocess.CompletedProcess[bytes]:
     """Run Kapici as `user`, with nothing from root's environment, like the service does."""
-    environment = [f"HOME={user.pw_dir}", f"PATH={SYSTEM_PATH}", "LANG=C.UTF-8"]
+    environment = [f"HOME={user.pw_dir}", f"PATH={SYSTEM_PATH}", f"LANG={_locale()}"]
     command = [program(), "-P", "-m", "kapici", *args]
     return _run(["runuser", "-u", user.pw_name, "--", "/usr/bin/env", "-i", *environment, *command])
 
