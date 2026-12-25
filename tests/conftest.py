@@ -1,8 +1,24 @@
+import os
 from pathlib import Path
 
 import pytest
 
-from kapici import enrich
+# Before anything imports kapici.cli, which chooses its language once, at import.
+os.environ["KAPICI_LANG"] = "en"
+
+from kapici import enrich, texts  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def english(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test starts in English, whatever this machine or another test uses."""
+    monkeypatch.setenv("KAPICI_LANG", "en")
+    monkeypatch.setattr(texts, "_language", "en")
+
+
+@pytest.fixture
+def turkish(english: None) -> None:
+    texts.use("tr")
 
 
 @pytest.fixture(autouse=True)

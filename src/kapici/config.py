@@ -1,4 +1,4 @@
-"""The optional config file, for now only the `[notify]` section.
+"""The optional config file: the `language` and the `[notify]` section.
 
 Notifications are off unless the file has a `[notify]` section. The topic works like a
 password on a public ntfy server, and a token is a password, so neither is ever put in an
@@ -70,6 +70,12 @@ def _read(path: Path) -> dict[str, Any] | None:
         raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
     except OSError as exc:
         raise ConfigError(f"Cannot read {path}: {exc.strerror}") from exc
+
+
+def read_language(path: Path | None = None) -> object:
+    """The `language` value as it is in the file; None without one."""
+    data = _read(path or default_config_path())
+    return None if data is None else data.get("language")
 
 
 def load_notify_config(
