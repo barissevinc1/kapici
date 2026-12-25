@@ -255,4 +255,27 @@ TURKISH: dict[str, str] = {
     # store.py
     "Database schema v{found} is newer than this Kapici (v{known}). Upgrade Kapici or restore a backup.": "Veritabanı şeması (v{found}) bu Kapıcı sürümünden (v{known}) daha yeni. Kapıcı'yı güncelleyin veya bir yedeği geri yükleyin.",
     "Could not record the scan.": "Tarama kaydedilemedi.",
+    # notify.py
+    "New device on your network": "Ağınızda yeni cihaz",
+    "New devices on your network": "Ağınızda yeni cihazlar",
+    "Device back": "Bir cihaz geri döndü",
+    "IP changed": "IP adresi değişti",
+    "Network changes": "Ağınızda değişiklikler",
+    "(was {ip})": "(önceki: {ip})",
+    "and {count} more": "ve {count} tane daha",
+    "the server answered HTTP {code}": "sunucu HTTP {code} yanıtını verdi",
+    "timed out": "zaman aşımı",
+    "cannot reach the server ({reason})": "sunucuya ulaşılamıyor ({reason})",
+    "network error ({reason})": "ağ hatası ({reason})",
+    "the server address or its reply is not valid": "sunucu adresi veya sunucunun yanıtı geçersiz",
+    # runlog.py and scheduled.py
+    "The scan completed.": "Tarama tamamlandı.",
+    "Not on the home network, so nothing was scanned.": "Ev ağında değil, bu yüzden hiçbir şey taranmadı.",
+    "The router was not found or did not answer.": "Modem bulunamadı veya yanıt vermedi.",
+    "Kapici is not able to send packets (Npcap missing, or no permission).": "Kapıcı paket gönderemiyor (Npcap eksik veya izin yok).",
+    "The inventory could not be opened or written.": "Envanter açılamadı veya yazılamadı.",
+    "No home network is recorded. Run a normal scan at home first.": "Kayıtlı ev ağı yok. Önce evdeyken normal bir tarama yapın.",
+    "The scan stopped with an unexpected error.": "Tarama beklenmeyen bir hatayla durdu.",
+    "Kapici has stopped scanning": "Kapıcı taramayı durdurdu",
+    "Run `kapici schedule status`.": "`kapici schedule status` çalıştırın.",
 }

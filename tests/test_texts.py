@@ -100,6 +100,7 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
         "[notify]\nserver = ": "written into the config file",
     },
     "handover.py": {"still root": "caught in the child process"},
+    "runlog.py": {"ok {} devices": "the log", "a time without a zone": "caught in load_state"},
     "scanner.py": {"not available at layer 2": "compared with a message from Scapy"},
     "schedule_linux.py": {
         "-P -m kapici scan": "a command",
@@ -112,9 +113,6 @@ EXCEPTIONS: dict[str, dict[str, str]] = {
         "incomplete task": "caught in the same function",
     },
 }
-
-
-LATER = ("turkish.py", "notify.py", "runlog.py", "scheduled.py")
 
 
 def _unmarked(module: str) -> list[str]:
@@ -143,7 +141,7 @@ def _unmarked(module: str) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    "module", [path.name for path in sorted(SOURCE.glob("*.py")) if path.name not in LATER]
+    "module", [path.name for path in sorted(SOURCE.glob("*.py")) if path.name != "turkish.py"]
 )
 def test_no_unmarked_text(module: str) -> None:
     allowed = tuple(EXCEPTIONS.get(module, {}))

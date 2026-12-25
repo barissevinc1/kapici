@@ -1,8 +1,11 @@
 import http.client
+import http.server
+import threading
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
+from email.header import decode_header
 from typing import Any
 
 import pytest
@@ -238,3 +241,67 @@ def test_full_message_starts_with_the_name() -> None:
 def test_minimal_message_never_has_the_name(kind: str) -> None:
     named = notify.build_message([replace(ev(type=kind), alias="Salon TV")], "minimal")
     assert named == notify.build_message([ev(type=kind)], "minimal")
+
+
+@pytest.fixture
+def received(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, list[tuple[str, bytes]]]]:
+    """A local server: its address, and the raw Title header and body of every request."""
+    requests: list[tuple[str, bytes]] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            requests.append((self.headers["Title"], body))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    monkeypatch.setattr(notify, "_http_post", real_http_post)
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        notify, "_OPENER", urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    )
+    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        yield f"http://127.0.0.1:{server.server_port}", requests
+        server.shutdown()
+        thread.join()
+
+
+def test_turkish_title_reaches_the_server(
+    received: tuple[str, list[tuple[str, bytes]]], turkish: None
+) -> None:
+    address, requests = received
+    notify.send(replace(CFG, server=address), notify.build_message([ev(), ev()], "minimal"))
+    ((title, body),) = requests
+    assert title.isascii()
+    ((raw, charset),) = decode_header(title)
+    assert isinstance(raw, bytes)
+    assert raw.decode(str(charset)) == "Ağınızda yeni cihazlar"
+    assert body.decode("utf-8") == "192.168.1.23 Apple\n192.168.1.23 Apple"
+
+
+def test_ascii_title_is_sent_as_before(received: tuple[str, list[tuple[str, bytes]]]) -> None:
+    address, requests = received
+    notify.send(replace(CFG, server=address), notify.build_message([ev()], "minimal"))
+    assert requests[0][0] == "New device on your network"
+
+
+def test_long_title_stays_on_one_line() -> None:
+    encoded = notify._header("ğüşiöç " * 60)
+    assert "\n" not in encoded
+    assert encoded.isascii()
+
+
+def test_turkish_messages(turkish: None) -> None:
+    assert notify.build_message([ev()], "minimal").title == "Ağınızda yeni cihaz"
+    changed = notify.build_message([replace(ev(type="ip_changed"), old_ip="192.168.1.9")], "full")
+    assert changed.title == "IP adresi değişti"
+    assert changed.body.endswith("(önceki: 192.168.1.9)")
+    many = notify.build_message([ev(), ev(type="back"), *[ev()] * 11], "minimal")
+    assert many.title == "Ağınızda değişiklikler"
+    assert many.body.endswith("\nve 3 tane daha")

@@ -9,7 +9,7 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
-from kapici import config, notify, runlog, scanner, scheduled, store
+from kapici import config, notify, runlog, scanner, scheduled, store, texts
 from kapici.cli import app
 from kapici.network import HomeIdentity
 from kapici.runlog import Result, State
@@ -299,3 +299,26 @@ def test_log_state_and_alert_have_no_names(posts: Posts, monkeypatch: pytest.Mon
     assert len(posts.calls) == 1
     written = [(folder() / f).read_text() for f in (runlog.LOG_FILE, runlog.STATE_FILE)]
     assert all("Salon" not in text for text in [*written, posts.calls[0][1].decode()])
+
+
+@pytest.mark.parametrize("result", list(Result))
+def test_alert_in_turkish(turkish: None, result: Result) -> None:
+    message = scheduled.alert_message(result)
+    assert message.title == "Kapıcı taramayı durdurdu"
+    explanation, command = message.body.split("\n")
+    assert explanation == texts.t(runlog.EXPLANATIONS[result]) != runlog.EXPLANATIONS[result]
+    assert "`kapici schedule status`" in command
+
+
+def test_log_and_state_are_the_same_in_both_languages() -> None:
+    now = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    written = []
+    for language in ("en", "tr"):
+        texts.use(language)  # type: ignore[arg-type]
+        for result in Result:
+            runlog.append_log(folder(), now, result, devices=3, error="ValueError")
+        runlog.save_state(folder(), State(last_run=now, last_result=Result.AWAY, failures=2))
+        written.append([(folder() / n).read_text() for n in (runlog.LOG_FILE, runlog.STATE_FILE)])
+        runlog.remove_files(folder())
+    assert written[0] == written[1]
+    assert "Not on the home network" in written[0][0]
