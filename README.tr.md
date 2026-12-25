@@ -51,6 +51,8 @@ Yeni bir cihaz bağlandığında telefonunuza bildirim almak için `kapici notif
 
 Her 15 dakikada bir kendiliğinden taramak için ilk taramanızdan sonra `kapici schedule install` çalıştırın (Linux'ta `sudo` ile). Bkz. [docs/tr/zamanlanmis-tarama.md](docs/tr/zamanlanmis-tarama.md).
 
+Envanteri `kapici backup` ile yedekleyin, `kapici restore DOSYA` ile yedeğe dönün, cihaz listesini `kapici export cihazlar.csv` ile tablo dosyasına yazın. Bkz. [docs/tr/yedekleme.md](docs/tr/yedekleme.md).
+
 ## Planlanan özellikler (v0.1)
 
 - Yerel alt ağda ARP taraması
@@ -58,7 +60,7 @@ Her 15 dakikada bir kendiliğinden taramak için ilk taramanızdan sonra `kapici
 - Yeni cihaz bağlanınca ntfy ile bildirim (hazır)
 - Windows ve Linux'ta zamanlanmış tarama (hazır)
 - Tanıdık cihazlara takma ad verme (hazır)
-- CSV/JSON dışa aktarma ve yedekleme
+- CSV/JSON dışa aktarma ve yedekleme (hazır)
 - İngilizce ve Türkçe arayüz
 
 ## Geliştirme

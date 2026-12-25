@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- `kapici backup` saves the inventory, also while a scan is running. `kapici restore` checks a backup, saves the current inventory and goes back. Notification settings are not part of a backup.
+- `kapici export` writes the device list as CSV or JSON. Text that a spreadsheet would run as a formula is neutralised in CSV.
 - Device names: `kapici name set` and `kapici name remove`. Shown by `kapici scan` and `kapici devices`, and in notifications only with `detail = "full"`.
 - Scheduled scans: `kapici schedule install`, `status` and `remove`, through Windows Task Scheduler or a systemd timer. They run without administrator or root rights, scan only the recorded home network, and never record a new one.
 - One push notification when three scheduled scans in a row have failed.
