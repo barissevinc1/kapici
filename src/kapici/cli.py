@@ -1,6 +1,7 @@
 """Command line interface.
 
-User-facing strings are in English for now; Turkish translations are planned (see docs).
+Every text for the user goes through `t` (see texts.py). Typer builds the help when this module is
+imported, so the language is chosen here, before the first help text.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, NoReturn, TextIO
 
@@ -28,6 +30,7 @@ from kapici import (
     export,
     files,
     handover,
+    language,
     names,
     notify,
     runlog,
@@ -36,6 +39,7 @@ from kapici import (
     scheduled,
     store,
     system,
+    texts,
 )
 from kapici.network import (
     HomeIdentity,
@@ -45,6 +49,9 @@ from kapici.network import (
     check_home,
     validate_target,
 )
+from kapici.texts import mark, t
+
+texts.use(language.detect()[0])
 
 DbOption = Annotated[
     Path | None,
@@ -648,6 +655,51 @@ def home_forget(
     with _open_store(db) as conn:
         store.forget_home(conn)
     typer.echo("Home network forgotten. The next saved scan records it again.")
+
+
+class LanguageChoice(StrEnum):
+    TR = "tr"
+    EN = "en"
+    AUTO = "auto"
+
+
+# Each of these is only ever shown in the language it names.
+LANGUAGE_TEXTS: dict[language.Source, str] = {
+    "env": mark("Language: English (from KAPICI_LANG)."),
+    "config": mark("Language: English (chosen with `kapici language`)."),
+    "system": mark("Language: English (from the system)."),
+}
+
+
+@app.command("language", help=t("Show or choose the language of Kapici."))
+def language_command(
+    choice: Annotated[
+        LanguageChoice | None,
+        typer.Argument(help=t("Turkish, English, or the language of the system.")),
+    ] = None,
+) -> None:
+    if choice is None:
+        _, source = language.detect()
+        typer.echo(t(LANGUAGE_TEXTS[source]))
+        return
+    path = config.default_config_path()
+    try:
+        config.set_language(None if choice is LanguageChoice.AUTO else choice.value)
+    except config.ConfigError as exc:
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
+        raise typer.Exit(code=2) from exc
+    except OSError as exc:
+        typer.echo(t("Error: cannot write {path}: {error}", path=path, error=exc), err=True)
+        raise typer.Exit(code=8) from exc
+
+    if choice is LanguageChoice.AUTO:
+        texts.use(language.from_system(os.environ))
+        typer.echo(t(LANGUAGE_TEXTS["system"]))
+    else:
+        texts.use("tr" if choice is LanguageChoice.TR else "en")
+        typer.echo(t(LANGUAGE_TEXTS["config"]))
+    if language.from_env(os.environ):
+        typer.echo(t("The environment variable KAPICI_LANG is set and wins until you remove it."))
 
 
 schedule_app = typer.Typer(

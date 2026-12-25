@@ -17,7 +17,8 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import urlsplit
 
-from kapici import system
+from kapici import files, system
+from kapici.texts import t
 
 DEFAULT_SERVER = "https://ntfy.sh"
 TOKEN_ENV = "KAPICI_NTFY_TOKEN"  # noqa: S105  (the variable name, not a secret)
@@ -28,6 +29,15 @@ _TOPIC = re.compile(r"[-_A-Za-z0-9]{1,64}")
 _TOKEN = re.compile(r"[!-~]+")
 _SERVER = re.compile(r"[!-~]+")
 _TOPIC_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+_BYTE_ORDER_MARK = b"\xef\xbb\xbf"
+_LANGUAGE_LINE = re.compile(
+    r"""^(?P<key>[ \t]*(?:language|"language"|'language')[ \t]*=[ \t]*)"""
+    r"""(?:"[^"\r\n]*"|'[^'\r\n]*'|[^#\r\n]*?)"""
+    r"""(?P<rest>[ \t]*(?:\#[^\r\n]*)?(?:\r?\n|\Z))""",
+    re.MULTILINE,
+)
+_SECTION = re.compile(r"^[ \t]*\[", re.MULTILINE)
 
 Detail = Literal["minimal", "full"]
 
@@ -67,7 +77,7 @@ def _read(path: Path) -> dict[str, Any] | None:
     except FileNotFoundError:
         return None
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-        raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+        raise ConfigError(t("{path} is not valid TOML: {error}", path=path, error=exc)) from exc
     except OSError as exc:
         raise ConfigError(f"Cannot read {path}: {exc.strerror}") from exc
 
@@ -76,6 +86,60 @@ def read_language(path: Path | None = None) -> object:
     """The `language` value as it is in the file; None without one."""
     data = _read(path or default_config_path())
     return None if data is None else data.get("language")
+
+
+def set_language(value: str | None, path: Path | None = None) -> None:
+    """Write the `language` line, or remove it for None. Nothing else in the file changes.
+
+    Raises ConfigError for a file that cannot be edited safely, OSError for one that cannot be
+    read or written.
+    """
+    path = Path(os.path.realpath(path or default_config_path()))  # keep a symbolic link
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        raw = b""
+    try:
+        text = raw.decode("utf-8-sig")
+        data = tomllib.loads(text)
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+        raise ConfigError(t("{path} is not valid TOML: {error}", path=path, error=exc)) from exc
+    if data.get("language") == value:
+        return
+
+    expected = {key: item for key, item in data.items() if key != "language"}
+    if value is not None:
+        expected["language"] = value
+    new = _with_language(text, value)
+    try:
+        safe = tomllib.loads(new) == expected
+    except tomllib.TOMLDecodeError:
+        safe = False
+    if not safe:
+        # For example a text over several lines that looks like the line or like a section.
+        raise ConfigError(
+            t("The language line in {path} could not be changed safely; edit it there.", path=path)
+        )
+
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    mark = _BYTE_ORDER_MARK if raw.startswith(_BYTE_ORDER_MARK) else b""
+    content = mark + new.encode("utf-8")
+
+    def fill(temporary: Path) -> None:
+        temporary.write_bytes(content)
+
+    files.replace(path, fill)
+
+
+def _with_language(text: str, value: str | None) -> str:
+    section = _SECTION.search(text)
+    top = text[: section.start()] if section else text
+    line = _LANGUAGE_LINE.search(top)
+    if line is None:
+        end = "\r\n" if "\r\n" in text else "\n"
+        return text if value is None else f'language = "{value}"{end}{text}'
+    new = "" if value is None else f'{line["key"]}"{value}"{line["rest"]}'
+    return text[: line.start()] + new + text[line.end() :]
 
 
 def load_notify_config(

@@ -243,3 +243,89 @@ def test_init_in_unwritable_folder_is_config_error(tmp_path: Path) -> None:
     (tmp_path / "file").write_text("not a folder")
     with pytest.raises(config.ConfigError):
         config.init_notify_config(tmp_path / "file" / "config.toml")
+
+
+def _language_file(content: bytes) -> Path:
+    path = config.default_config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+    return path
+
+
+def test_set_language_creates_the_file() -> None:
+    config.set_language("tr")
+    path = config.default_config_path()
+    assert path.read_bytes() == b'language = "tr"\n'
+    if os.name == "posix":
+        assert path.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(
+    ("before", "value", "after"),
+    [
+        (b'language = "en"\n', "tr", b'language = "tr"\n'),
+        (b"language='en'  # mine\nx = 1\n", "tr", b'language="tr"  # mine\nx = 1\n'),
+        (
+            b'# top\n\n[notify]\ntopic = "a"\n',
+            "tr",
+            b'language = "tr"\n# top\n\n[notify]\ntopic = "a"\n',
+        ),
+        (b'# top\nlanguage = "en"\n[notify]\n', None, b"# top\n[notify]\n"),
+        (b'language = "en"', None, b""),
+        (b"language = 5\n", "en", b'language = "en"\n'),
+        (b"[x]\r\ny = 1\r\n", "tr", b'language = "tr"\r\n[x]\r\ny = 1\r\n'),
+        (
+            b'\xef\xbb\xbflanguage = "en"\r\nx = 1\r\n',
+            "tr",
+            b'\xef\xbb\xbflanguage = "tr"\r\nx = 1\r\n',
+        ),
+        (b'[x]\nlanguage = "en"\n', "tr", b'language = "tr"\n[x]\nlanguage = "en"\n'),
+        (b'[x]\nlanguage = "en"\n', None, b'[x]\nlanguage = "en"\n'),
+        ('# ağ\n"language" = "tr"\n'.encode(), "en", '# ağ\n"language" = "en"\n'.encode()),
+    ],
+)
+def test_set_language_changes_only_its_line(before: bytes, value: str | None, after: bytes) -> None:
+    path = _language_file(before)
+    config.set_language(value)
+    assert path.read_bytes() == after
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b'x = """\nlanguage = "en"\n"""\n',
+        b'x = [\n[1],\n]\nlanguage = "en"\n',
+        b"language = [\n1,\n2]\n",
+        b"language = [",
+        b"\xff\xfe",
+    ],
+)
+def test_set_language_refuses_a_file_it_cannot_edit_safely(content: bytes) -> None:
+    path = _language_file(content)
+    with pytest.raises(config.ConfigError):
+        config.set_language("tr")
+    assert path.read_bytes() == content
+    assert [p.name for p in path.parent.iterdir()] == [path.name]
+
+
+def test_auto_without_a_file_creates_none() -> None:
+    config.set_language(None)
+    assert not config.default_config_path().parent.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="symbolic links need extra rights on Windows")
+def test_set_language_follows_a_symbolic_link(tmp_path: Path) -> None:
+    real = tmp_path / "dotfiles.toml"
+    real.write_text('language = "en"\n')
+    path = config.default_config_path()
+    path.parent.mkdir(parents=True)
+    path.symlink_to(real)
+    config.set_language("tr")
+    assert path.is_symlink()
+    assert real.read_text() == 'language = "tr"\n'
+
+
+def test_language_does_not_disturb_notifications() -> None:
+    created = config.init_notify_config()
+    config.set_language("tr")
+    assert config.load_notify_config() == created
