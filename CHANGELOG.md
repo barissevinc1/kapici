@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- Device names: `kapici name set` and `kapici name remove`. Shown by `kapici scan` and `kapici devices`, and in notifications only with `detail = "full"`.
 - Scheduled scans: `kapici schedule install`, `status` and `remove`, through Windows Task Scheduler or a systemd timer. They run without administrator or root rights, scan only the recorded home network, and never record a new one.
 - One push notification when three scheduled scans in a row have failed.
 - Push notifications through ntfy for new devices: `kapici notify init` and `kapici notify test`.

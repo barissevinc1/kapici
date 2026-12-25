@@ -282,3 +282,20 @@ def test_broken_config_does_not_crash() -> None:
     path.parent.mkdir(parents=True)
     path.write_text("[notify\n")
     fail(4)
+
+
+def test_log_state_and_alert_have_no_names(posts: Posts, monkeypatch: pytest.MonkeyPatch) -> None:
+    record_home()
+    assert runner.invoke(app, ["scan", "--scheduled"]).exit_code == 0
+    assert runner.invoke(app, ["name", "set", ONE[0].mac, "Salon TV"]).exit_code == 0
+    assert runner.invoke(app, ["scan", "--scheduled"]).output == ""
+
+    def no_rights(**kwargs: Any) -> None:
+        raise scanner.ScanPermissionError("no rights")
+
+    monkeypatch.setattr(scanner, "probe_gateway", no_rights)
+    for _ in range(3):
+        assert runner.invoke(app, ["scan", "--scheduled"]).exit_code == 3
+    assert len(posts.calls) == 1
+    written = [(folder() / f).read_text() for f in (runlog.LOG_FILE, runlog.STATE_FILE)]
+    assert all("Salon" not in text for text in [*written, posts.calls[0][1].decode()])

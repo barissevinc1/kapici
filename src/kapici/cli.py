@@ -24,6 +24,7 @@ from kapici import (
     config,
     enrich,
     handover,
+    names,
     notify,
     runlog,
     scanner,
@@ -224,6 +225,7 @@ def _perform_scan(
 
     info = enrich.enrich(devices, resolve=resolve)
     status: dict[str, str] = {}
+    aliases: dict[str, str] = {}
     if save:
         with _open_store(db) as conn:
             result = store.record_scan(conn, target, devices, info=info)
@@ -236,6 +238,7 @@ def _perform_scan(
                 )
             if send_notifications:
                 _notify_after_scan(conn)
+            aliases = _names_for_display(conn)
         for event in result.events:
             status.setdefault(event.mac, EVENT_LABELS[event.type])
         if result.baseline:
@@ -245,10 +248,15 @@ def _perform_scan(
                 err=True,
             )
 
+    elif (db or store.default_db_path()).exists():
+        with _open_store(db) as conn:
+            aliases = _names_for_display(conn)
+
     typer.echo(f"{'IP':<16} {'MAC':<18} {'STATUS':<11} DEVICE")
     for device in devices:
         details = info[device.mac]
-        about = _describe(details.vendor, details.hostname, details.random_mac)
+        described = _describe(details.vendor, details.hostname, details.random_mac)
+        about = f"{aliases.get(device.mac, '')} {described}".strip()
         line = f"{device.ip!s:<16} {device.mac:<18} {status.get(device.mac, ''):<11} {about}"
         typer.echo(line.rstrip())
     typer.echo(f"{len(devices)} device(s) found.", err=True)
@@ -280,6 +288,15 @@ def devices(db: DbOption = None) -> None:
         )
 
 
+def _names_for_display(conn: sqlite3.Connection) -> dict[str, str]:
+    """The device names; a problem here is a warning, never a failed scan."""
+    try:
+        return store.get_aliases(conn)
+    except sqlite3.Error as exc:
+        typer.echo(f"Warning: could not read the device names: {exc}", err=True)
+        return {}
+
+
 def _notify_after_scan(conn: sqlite3.Connection) -> None:
     """Send waiting events; a problem here is a warning, never a failed scan."""
     try:
@@ -295,6 +312,71 @@ def _notify_after_scan(conn: sqlite3.Connection) -> None:
         return
     if sent:
         typer.echo(f"Notification sent ({sent} device(s)).", err=True)
+
+
+name_app = typer.Typer(help="Give your devices names.", no_args_is_help=True)
+app.add_typer(name_app, name="name")
+
+DeviceArgument = Annotated[
+    str, typer.Argument(metavar="DEVICE", help="IP address, MAC address or current name.")
+]
+
+
+@name_app.command("set")
+def name_set(
+    device: DeviceArgument,
+    name: Annotated[
+        str, typer.Argument(metavar="NAME", help=f"Up to {names.MAX_LENGTH} characters.")
+    ],
+    db: DbOption = None,
+) -> None:
+    """Name a device, or change its name."""
+    try:
+        new = names.clean_name(name)
+    except names.UnusableNameError as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    with _open_existing_store(db) as conn:
+        found = _pick_device(conn, device)
+        store.set_alias(conn, found.mac, new)
+    typer.echo(f"Named: {new}")
+    typer.echo(_device_line(found))
+    if found.alias and found.alias != new:
+        typer.echo(f"Previous name: {found.alias}")
+
+
+@name_app.command("remove")
+def name_remove(device: DeviceArgument, db: DbOption = None) -> None:
+    """Remove the name of a device. The device stays in the inventory."""
+    with _open_existing_store(db) as conn:
+        found = _pick_device(conn, device)
+        if found.alias:
+            store.set_alias(conn, found.mac, None)
+    typer.echo(f"Name removed: {found.alias}" if found.alias else "This device has no name.")
+    typer.echo(_device_line(found))
+
+
+def _device_line(d: store.InventoryDevice) -> str:
+    about = _describe(d.vendor, d.hostname, d.random_mac)
+    return f"  {d.mac}  {d.last_ip:<15}  last seen {_local(d.last_seen)}  {about}".rstrip()
+
+
+def _pick_device(conn: sqlite3.Connection, wanted: str) -> store.InventoryDevice:
+    """The one device `wanted` means; when that is not certain, stop."""
+    found = names.find_devices(store.list_devices(conn), wanted)
+    if len(found) == 1:
+        return found[0]
+    if found:
+        typer.echo("Error: several devices match, so nothing was changed:", err=True)
+        for d in found:
+            typer.echo(_device_line(d), err=True)
+        typer.echo("Use the MAC address of the one you mean.", err=True)
+    else:
+        typer.echo(
+            "Error: no known device matches. `kapici devices` lists them all.",
+            err=True,
+        )
+    raise typer.Exit(code=2)
 
 
 notify_app = typer.Typer(help="Set up and test push notifications (ntfy).")
@@ -552,6 +634,26 @@ def _remove_run_files(folder: Path) -> bool:
     except OSError:
         return False
     return True
+
+
+@contextmanager
+def _open_existing_store(db: Path | None) -> Iterator[sqlite3.Connection]:
+    """Like _open_store, but never creates an inventory; later problems also end cleanly."""
+    path = db or store.default_db_path()
+    try:
+        missing = not path.exists()
+    except OSError as exc:
+        typer.echo(f"Error: cannot open the inventory at {path}: {exc}", err=True)
+        raise typer.Exit(code=4) from exc
+    if missing:
+        typer.echo("Error: there is no inventory yet. Run `kapici scan` first.", err=True)
+        raise typer.Exit(code=2)
+    try:
+        with _open_store(path) as conn:
+            yield conn
+    except sqlite3.Error as exc:
+        typer.echo(f"Error: cannot use the inventory at {path}: {exc}", err=True)
+        raise typer.Exit(code=4) from exc
 
 
 def _read_home(db: Path | None, *, create: bool) -> store.Home | None:

@@ -270,3 +270,24 @@ def test_pending_events_and_mark_notified(conn: sqlite3.Connection) -> None:
     assert (pending.vendor, pending.hostname, pending.random_mac) == ("Apple", "phone.lan", False)
     store.mark_notified(conn, [pending.id])
     assert store.pending_events(conn) == []
+
+
+def test_name_survives_later_scans(conn: sqlite3.Connection) -> None:
+    mac = "aa:00:00:00:00:01"
+    store.record_scan(conn, NET, [dev("192.168.1.2", mac)], now=T0)
+    store.set_alias(conn, mac, "TV")
+    info = {mac: DeviceInfo("Philips", "tv.lan", False)}
+    store.record_scan(conn, NET, [dev("192.168.1.3", mac)], now=T0 + timedelta(days=3), info=info)
+    assert store.get_aliases(conn) == {mac: "TV"}
+
+
+def test_named_device_raises_the_same_events(conn: sqlite3.Connection) -> None:
+    named, plain = "aa:00:00:00:00:01", "aa:00:00:00:00:02"
+    store.record_scan(conn, NET, [dev("192.168.1.2", named), dev("192.168.1.3", plain)], now=T0)
+    store.set_alias(conn, named, "TV")
+    moved = [dev("192.168.1.4", named), dev("192.168.1.5", plain)]
+    store.record_scan(conn, NET, moved, now=T0 + timedelta(days=3))
+    waiting = store.pending_events(conn)
+    kinds = {mac: [e.type for e in waiting if e.mac == mac] for mac in (named, plain)}
+    assert kinds == {named: ["back", "ip_changed"], plain: ["back", "ip_changed"]}
+    assert {e.mac: e.alias for e in waiting} == {named: "TV", plain: None}
