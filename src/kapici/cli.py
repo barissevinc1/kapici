@@ -15,12 +15,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, TextIO
+from typing import Annotated, NoReturn, TextIO
 
 import typer
 
 from kapici import (
     __version__,
+    backup,
     config,
     enrich,
     handover,
@@ -312,6 +313,44 @@ def _notify_after_scan(conn: sqlite3.Connection) -> None:
         return
     if sent:
         typer.echo(f"Notification sent ({sent} device(s)).", err=True)
+
+
+@app.command("backup")
+def backup_command(
+    dest: Annotated[
+        Path | None,
+        typer.Argument(
+            metavar="DEST",
+            help="A folder or a new file. Default: the backups folder next to the inventory.",
+        ),
+    ] = None,
+    db: DbOption = None,
+) -> None:
+    """Save a copy of the inventory. Safe while a scan is running."""
+    now = datetime.now().astimezone()
+    with _open_existing_store(db) as conn:
+        count = len(store.list_devices(conn))
+        try:
+            if dest is None:
+                folder = backup.backups_folder(db or store.default_db_path())
+                folder.mkdir(mode=0o700, exist_ok=True)
+                path = backup.free_path(folder, now)
+            else:
+                path = backup.free_path(dest, now) if dest.is_dir() else dest
+            path = path.absolute()
+            backup.create(conn, path)
+        except OSError as exc:
+            _file_not_written(exc, "backup")
+    typer.echo(f"Backup written to {path} ({count} device(s)).")
+    typer.echo("It holds personal data. Notification settings are not included.")
+
+
+def _file_not_written(exc: OSError, what: str) -> NoReturn:
+    if isinstance(exc, FileExistsError):
+        typer.echo(f"Error: {exc.filename} already exists; nothing was overwritten.", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"Error: the {what} could not be written: {exc}", err=True)
+    raise typer.Exit(code=8) from exc
 
 
 name_app = typer.Typer(help="Give your devices names.", no_args_is_help=True)
