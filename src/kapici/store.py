@@ -10,6 +10,7 @@ import ipaddress
 import os
 import sqlite3
 from collections.abc import Iterable, Mapping
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -147,9 +148,13 @@ def open_db(path: Path) -> sqlite3.Connection:
     os.chmod(path, 0o600)
 
     conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    migrate(conn, path)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        migrate(conn, path)
+    except BaseException:
+        conn.close()  # Windows cannot move or delete a file that is still open
+        raise
     return conn
 
 
@@ -188,6 +193,14 @@ def migrate(conn: sqlite3.Connection, path: Path | None = None) -> None:
         except sqlite3.Error:
             conn.rollback()
             raise
+
+
+def schema_objects(version: int) -> set[tuple[str, str, str | None]]:
+    """Type, name and SQL of everything Kapici creates up to schema `version`."""
+    with closing(sqlite3.connect(":memory:")) as conn:
+        for script in _MIGRATIONS[:version]:
+            conn.executescript(script)
+        return set(conn.execute("SELECT type, name, sql FROM sqlite_master"))
 
 
 def record_scan(

@@ -11,8 +11,9 @@ import os
 import shlex
 import sqlite3
 import sys
+import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, NoReturn, TextIO
@@ -345,11 +346,88 @@ def backup_command(
     typer.echo("It holds personal data. Notification settings are not included.")
 
 
-def _file_not_written(exc: OSError, what: str) -> NoReturn:
+@app.command("restore")
+def restore_command(
+    file: Annotated[Path, typer.Argument(metavar="FILE", help="A file made by `kapici backup`.")],
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation.")] = False,
+    db: DbOption = None,
+) -> None:
+    """Go back to a backup. The current inventory is saved first."""
+    path = (db or store.default_db_path()).absolute()
+    with tempfile.TemporaryDirectory(prefix="kapici-") as folder:
+        try:
+            saved, summary = backup.checked_copy(file, Path(folder))
+        except backup.RefusedError as exc:
+            typer.echo(f"Error: {exc} Nothing was changed.", err=True)
+            raise typer.Exit(code=2) from exc
+
+        damaged = False
+        try:
+            present = backup.check_current(path) if path.exists() else None
+        except backup.DamagedError as exc:
+            damaged, present = True, None
+            typer.echo(f"Current inventory: damaged ({exc}); it will be kept as a file.")
+        except (OSError, sqlite3.Error, RuntimeError) as exc:
+            _nothing_restored(path, exc)
+        if present:
+            typer.echo(f"Current inventory: {_summary_text(present)}")
+        typer.echo(f"Backup:            {_summary_text(summary)}")
+        if not yes and not typer.confirm("Replace the current inventory with the backup?"):
+            typer.echo("Nothing changed.")
+            return
+
+        kept: Path | None = None
+        try:
+            if present or damaged:
+                backups = backup.backups_folder(path)
+                backups.mkdir(mode=0o700, exist_ok=True)
+                kept = backup.free_path(backups, datetime.now().astimezone(), "before-restore")
+            if damaged and kept:
+                backup.move_aside(path, kept)
+        except OSError as exc:
+            _file_not_written(exc, "copy of the current inventory", " Nothing was changed.")
+        _replace_inventory(path, saved, kept, moved=damaged)
+
+    typer.echo(f"Restored {summary.devices} device(s) from {file}.")
+    if damaged:
+        typer.echo(f"The damaged inventory was kept as {kept}.")
+    elif kept:
+        option = f' --db "{path}"' if db else ""
+        typer.echo(f'To undo: kapici restore "{kept}"{option}')
+    typer.echo("Devices first seen after the backup was made will show up as NEW again.")
+
+
+def _replace_inventory(path: Path, saved: Path, kept: Path | None, *, moved: bool) -> None:
+    """Put `saved` in place; on failure the inventory is as it was."""
+    existed = path.exists()
+    try:
+        with closing(store.open_db(path)) as conn:
+            backup.replace_contents(conn, saved, None if moved else kept)
+    except (OSError, sqlite3.Error, RuntimeError) as exc:
+        if not existed:
+            path.unlink(missing_ok=True)
+        if moved and kept:
+            backup.move_aside(kept, path)
+        if isinstance(exc, OSError):
+            _file_not_written(exc, "copy of the current inventory", " Nothing was changed.")
+        _nothing_restored(path, exc)
+
+
+def _nothing_restored(path: Path, exc: Exception) -> NoReturn:
+    typer.echo(f"Error: cannot use the inventory at {path}: {exc}. Nothing was changed.", err=True)
+    raise typer.Exit(code=4) from exc
+
+
+def _summary_text(s: backup.Summary) -> str:
+    scan_time = _local(s.last_scan) if s.last_scan else "never"
+    return f"{s.devices} device(s), last scan {scan_time}, home network {s.home or 'not recorded'}"
+
+
+def _file_not_written(exc: OSError, what: str, note: str = "") -> NoReturn:
     if isinstance(exc, FileExistsError):
         typer.echo(f"Error: {exc.filename} already exists; nothing was overwritten.", err=True)
         raise typer.Exit(code=2) from exc
-    typer.echo(f"Error: the {what} could not be written: {exc}", err=True)
+    typer.echo(f"Error: the {what} could not be written: {exc}.{note}", err=True)
     raise typer.Exit(code=8) from exc
 
 
