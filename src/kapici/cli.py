@@ -332,7 +332,15 @@ def backup_command(
     """Save a copy of the inventory. Safe while a scan is running."""
     now = datetime.now().astimezone()
     with _open_existing_store(db) as conn:
-        count = len(store.list_devices(conn))
+        try:
+            count = backup.check_open(conn).devices
+        except backup.DamagedError as exc:
+            typer.echo(
+                f"Error: the inventory is damaged ({exc}), so no backup was made. "
+                "Go back to an earlier one with `kapici restore`.",
+                err=True,
+            )
+            raise typer.Exit(code=4) from exc
         try:
             if dest is None:
                 folder = backup.backups_folder(db or store.default_db_path())
@@ -356,63 +364,72 @@ def restore_command(
 ) -> None:
     """Go back to a backup. The current inventory is saved first."""
     path = (db or store.default_db_path()).absolute()
-    with tempfile.TemporaryDirectory(prefix="kapici-") as folder:
+    folder = Path(tempfile.mkdtemp(prefix="kapici-"))
+    try:
+        _restore(file, path, folder, ask=not yes, option=f' --db "{path}"' if db else "")
+    finally:
         try:
-            saved, summary = backup.checked_copy(file, Path(folder))
-        except backup.RefusedError as exc:
-            typer.echo(f"Error: {exc} Nothing was changed.", err=True)
-            raise typer.Exit(code=2) from exc
+            files.delete(folder / backup.CHECKED)
+            folder.rmdir()
+        except OSError:
+            typer.echo(
+                f"Warning: a temporary copy could not be deleted. Delete {folder} yourself; "
+                "it holds personal data.",
+                err=True,
+            )
 
-        damaged = False
-        try:
-            present = backup.check_current(path) if path.exists() else None
-        except backup.DamagedError as exc:
-            damaged, present = True, None
-            typer.echo(f"Current inventory: damaged ({exc}); it will be kept as a file.")
-        except (OSError, sqlite3.Error, RuntimeError) as exc:
-            _nothing_restored(path, exc)
-        if present:
+
+def _restore(file: Path, path: Path, folder: Path, *, ask: bool, option: str) -> None:
+    try:
+        saved, summary = backup.checked_copy(file, folder)
+    except backup.RefusedError as exc:
+        typer.echo(f"Error: {exc} Nothing was changed.", err=True)
+        raise typer.Exit(code=2) from exc
+
+    present: backup.Summary | None = None
+    damaged = False
+    try:
+        if path.exists():
+            present = backup.check_current(path)
             typer.echo(f"Current inventory: {_summary_text(present)}")
-        typer.echo(f"Backup:            {_summary_text(summary)}")
-        if not yes and not typer.confirm("Replace the current inventory with the backup?"):
-            typer.echo("Nothing changed.")
-            return
+    except backup.DamagedError as exc:
+        damaged = True
+        typer.echo(f"Current inventory: damaged ({exc}); it will be kept as a file.")
+    except (OSError, sqlite3.Error, RuntimeError) as exc:
+        _nothing_restored(path, exc)
+    typer.echo(f"Backup:            {_summary_text(summary)}")
+    if ask and not typer.confirm("Replace the current inventory with the backup?"):
+        typer.echo("Nothing changed.")
+        return
 
-        kept: Path | None = None
-        try:
-            if present or damaged:
-                backups = backup.backups_folder(path)
-                backups.mkdir(mode=0o700, exist_ok=True)
-                kept = backup.free_path(backups, datetime.now().astimezone(), "before-restore")
-            if damaged and kept:
-                backup.move_aside(path, kept)
-        except OSError as exc:
-            _file_not_written(exc, "copy of the current inventory", " Nothing was changed.")
-        _replace_inventory(path, saved, kept, moved=damaged)
+    kept: Path | None = None
+    try:
+        if present or damaged:
+            backups = backup.backups_folder(path)
+            backups.mkdir(mode=0o700, exist_ok=True)
+            kept = backup.free_path(backups, datetime.now().astimezone(), "before-restore")
+        if kept is None:
+            backup.put_in_place(saved, path)
+        elif damaged:
+            backup.replace_damaged(saved, path, kept)
+        else:
+            with closing(store.open_db(path)) as conn:
+                backup.replace_contents(conn, saved, kept)
+    except backup.StrandedError as exc:
+        typer.echo(f"Error: the restore failed. {exc}. Move it back to {path}.", err=True)
+        raise typer.Exit(code=8) from exc
+    except OSError as exc:
+        what = "copy of the current inventory" if kept else "inventory"
+        _file_not_written(exc, what, " Nothing was changed.")
+    except (sqlite3.Error, RuntimeError) as exc:
+        _nothing_restored(path, exc)
 
     typer.echo(f"Restored {summary.devices} device(s) from {file}.")
     if damaged:
         typer.echo(f"The damaged inventory was kept as {kept}.")
     elif kept:
-        option = f' --db "{path}"' if db else ""
         typer.echo(f'To undo: kapici restore "{kept}"{option}')
     typer.echo("Devices first seen after the backup was made will show up as NEW again.")
-
-
-def _replace_inventory(path: Path, saved: Path, kept: Path | None, *, moved: bool) -> None:
-    """Put `saved` in place; on failure the inventory is as it was."""
-    existed = path.exists()
-    try:
-        with closing(store.open_db(path)) as conn:
-            backup.replace_contents(conn, saved, None if moved else kept)
-    except (OSError, sqlite3.Error, RuntimeError) as exc:
-        if not existed:
-            path.unlink(missing_ok=True)
-        if moved and kept:
-            backup.move_aside(kept, path)
-        if isinstance(exc, OSError):
-            _file_not_written(exc, "copy of the current inventory", " Nothing was changed.")
-        _nothing_restored(path, exc)
 
 
 def _nothing_restored(path: Path, exc: Exception) -> NoReturn:

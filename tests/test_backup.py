@@ -130,3 +130,17 @@ def test_backup_has_no_topic_or_token(
 def test_backup_opens_with_db_option(inventory: Path, tmp_path: Path) -> None:
     assert call(str(tmp_path / "x.db")).exit_code == 0
     assert "Salon" in runner.invoke(app, ["devices", "--db", str(tmp_path / "x.db")]).output
+
+
+def test_damaged_inventory_is_not_reported_as_saved(inventory: Path, tmp_path: Path) -> None:
+    conn = sqlite3.connect(inventory)
+    root = conn.execute("SELECT rootpage FROM sqlite_master WHERE name = 'sightings'").fetchone()[0]
+    size = conn.execute("PRAGMA page_size").fetchone()[0]
+    conn.close()
+    content = bytearray(inventory.read_bytes())
+    content[(root - 1) * size : root * size] = b"\xff" * size
+    inventory.write_bytes(content)
+    result = call(str(tmp_path / "x.db"))
+    assert result.exit_code == 4
+    assert "damaged" in result.output
+    assert not (tmp_path / "x.db").exists()

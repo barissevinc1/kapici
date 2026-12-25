@@ -2,9 +2,11 @@ import functools
 import ipaddress
 import os
 import re
+import shutil
 import sqlite3
 import sys
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -200,6 +202,13 @@ BAD: dict[str, Callable[[Path], None]] = {
     "bad mac": sql("PRAGMA foreign_keys = OFF", "UPDATE home SET gateway_mac = 'x'"),
     "bad home": sql("UPDATE home SET network = 'everywhere'"),
     "terminal codes": sql("UPDATE devices SET hostname = 'a' || char(27) || '[2J'"),
+    "ip as bytes": sql("UPDATE devices SET last_ip = x'c0a80105'"),
+    "router as bytes": sql("UPDATE home SET gateway_ip = x'c0a80101'"),
+    "end of time": sql("UPDATE devices SET last_seen = '9999-12-31T23:59:59+00:00'"),
+    "start of time": sql("UPDATE devices SET last_seen = '0001-01-01T00:00:00+00:00'"),
+    "scan at the end of time": sql("UPDATE scans SET started_at = '9999-12-31T23:59:59+00:00'"),
+    "hidden direction": sql("UPDATE devices SET alias = 'a' || char(8238) || 'b'"),
+    "disguised view": sql("CREATE VIEW sqliteXstat1 AS SELECT 1"),
     "dangling": sql("UPDATE sightings SET mac = 'nobody'"),
 }
 
@@ -241,6 +250,12 @@ def test_no_file_stays_open_after_an_error(
             assert open_files(tmp_path) == [], error
 
 
+def test_hidden_letters_in_a_manufacturer_are_fine(live: Path, saved: Path) -> None:
+    # A few names in the manufacturer list have them.
+    change(saved, "UPDATE devices SET vendor = char(8203) || 'ASUNG' || char(8206)")
+    assert call(str(saved), "--yes").exit_code == 0
+
+
 def test_older_backup_is_upgraded(live: Path, saved: Path) -> None:
     change(saved, "DROP TABLE home", "PRAGMA user_version = 1")
     before = saved.read_bytes()
@@ -265,7 +280,31 @@ def broken_pages(path: Path) -> None:
     path.write_bytes(content[:4096] + b"\xff" * (len(content) - 4096))
 
 
-@pytest.mark.parametrize("damage", [not_sqlite, broken_pages, BAD["bad date"]])
+DAMAGE: dict[str, Callable[[Path], None]] = {
+    "not sqlite": not_sqlite,
+    "broken pages": broken_pages,
+    "bad date": BAD["bad date"],
+    "no home table": BAD["missing table"],
+    "no events table": sql("DROP TABLE events"),
+    "version reset": BAD["version 0"],
+    "not text": sql("UPDATE devices SET hostname = CAST(x'ff80' AS TEXT)"),
+}
+
+
+@pytest.fixture(autouse=True)
+def far_from_utc(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """East of Greenwich, where the last moment of year 9999 has no local time."""
+    if sys.platform == "win32":
+        yield
+        return
+    monkeypatch.setenv("TZ", "Europe/Istanbul")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.parametrize("damage", DAMAGE.values(), ids=DAMAGE.keys())
 def test_damaged_inventory_is_moved_aside(
     live: Path, saved: Path, damage: Callable[[Path], None]
 ) -> None:
@@ -277,7 +316,115 @@ def test_damaged_inventory_is_moved_aside(
     assert result.exit_code == 0, result.output
     assert rows(live) == [(ONE, "Eski")]
     assert not journal.exists()  # SQLite would apply it to the new inventory
-    assert before in [path.read_bytes() for path in kept()]
+    assert any(live_content(path, before) for path in kept())
+
+
+def live_content(path: Path, before: bytes) -> bool:
+    return path.suffix == ".db" and path.read_bytes() == before
+
+
+def test_damaged_inventory_stays_when_a_side_file_is_held(
+    live: Path, saved: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def damaged(path: Path) -> None:
+        raise backup.DamagedError("file is not a database")
+
+    not_sqlite(live)
+    monkeypatch.setattr(backup, "check_current", damaged)  # SQLite itself would tidy up `sides`
+    sides = [live.with_name(live.name + end) for end in ("-journal", "-wal", "-shm")]
+    for side in sides:
+        side.write_bytes(b"x")
+    real = files.move
+
+    def held(source: Path, target: Path) -> None:
+        if source.name.endswith("-shm"):
+            raise PermissionError(13, "held by a virus scanner")
+        real(source, target)
+
+    before = live.read_bytes()
+    monkeypatch.setattr(files, "move", held)
+    result = call(str(saved), "--yes")
+    assert result.exit_code == 8
+    assert live.read_bytes() == before and all(side.exists() for side in sides)
+    assert kept() == []
+
+
+@pytest.mark.parametrize("error", [OSError(5, "I/O error"), KeyboardInterrupt()])
+def test_damaged_inventory_goes_back_when_the_last_step_fails(
+    live: Path, saved: Path, monkeypatch: pytest.MonkeyPatch, error: BaseException
+) -> None:
+    not_sqlite(live)
+    before = live.read_bytes()
+    real = files.move
+
+    def fail(source: Path, target: Path) -> None:
+        if target == live and "before-restore" not in source.name:
+            raise error
+        real(source, target)
+
+    monkeypatch.setattr(files, "move", fail)
+    assert call(str(saved), "--yes").exit_code != 0
+    assert live.read_bytes() == before and kept() == []
+    assert [p.name for p in live.parent.iterdir() if p.is_file()] == [live.name]
+
+
+def test_message_names_the_file_when_it_cannot_go_back(
+    live: Path, saved: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    not_sqlite(live)
+    real = files.move
+
+    def fail(source: Path, target: Path) -> None:
+        if target == live:
+            raise PermissionError(13, "held")
+        real(source, target)
+
+    monkeypatch.setattr(files, "move", fail)
+    result = call(str(saved), "--yes")
+    (aside,) = kept()
+    assert result.exit_code == 8
+    assert str(aside) in result.output.replace("\n", "")
+    assert "Nothing was changed" not in result.output
+
+
+def test_inventory_made_during_the_question_is_not_lost(
+    saved: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = store.default_db_path()
+
+    def answer(*_: Any, **__: Any) -> bool:
+        make(live, TWO, name="Meanwhile")
+        return True
+
+    monkeypatch.setattr("typer.confirm", answer)
+    assert call(str(saved)).exit_code == 2
+    assert rows(live) == [(TWO, "Meanwhile")]
+
+
+@pytest.mark.parametrize("version", [None, 99])
+def test_held_temporary_copy_does_not_hide_the_result(
+    live: Path, saved: Path, monkeypatch: pytest.MonkeyPatch, version: int | None
+) -> None:
+    if version:
+        change(saved, f"PRAGMA user_version = {version}")
+    real = os.unlink
+
+    def held(path: Any, *args: Any, **kwargs: Any) -> None:
+        if "checked" in str(path):
+            raise PermissionError(13, "held by a virus scanner")
+        real(path, *args, **kwargs)
+
+    monkeypatch.setattr(files.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(os, "unlink", held)
+    result = call(str(saved), "--yes")
+    monkeypatch.undo()
+    assert result.exit_code == (2 if version else 0), result.output
+    assert ("To undo:" in result.output) is (version is None)
+    output = result.output.replace("\n", "")
+    assert "temporary copy" in output
+    left = re.search(r"Delete (\S+) yourself", output)
+    assert left is not None
+    shutil.rmtree(left.group(1))
 
 
 @pytest.fixture
@@ -318,20 +465,6 @@ def test_failed_safety_copy_stops(live: Path, saved: Path, monkeypatch: pytest.M
     result = call(str(saved), "--yes")
     assert result.exit_code == 8
     assert "nothing was changed" in result.output.lower()
-    assert live.read_bytes() == before
-
-
-def test_failure_after_moving_puts_the_file_back(
-    live: Path, saved: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    not_sqlite(live)
-    before = live.read_bytes()
-
-    def fail(*_: Any) -> None:
-        raise sqlite3.OperationalError("disk I/O error")
-
-    monkeypatch.setattr(backup, "replace_contents", fail)
-    assert call(str(saved), "--yes").exit_code == 4
     assert live.read_bytes() == before
 
 

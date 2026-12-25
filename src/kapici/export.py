@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -14,13 +15,14 @@ if TYPE_CHECKING:
 
 COLUMNS = ("name", "ip", "mac", "vendor", "hostname", "random_mac", "first_seen", "last_seen")
 SEPARATORS = {",": ",", ";": ";", "\t": "\t", "tab": "\t"}
-_FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+# A formula at the start of the text, or after any separator: the file may be opened with another
+# one than it was written with, and then the text is split there.
+_FORMULA = re.compile(r"""(^|[,;\t\r\n])(?="*[=+\-@\t\r])""")
 
 
 def _cell(text: str | None) -> str:
     """Text a spreadsheet will not run: a device chooses its own hostname."""
-    text = text or ""
-    return "'" + text if text.startswith(_FORMULA_STARTS) else text
+    return _FORMULA.sub(r"\1'", text or "")
 
 
 def to_csv(devices: Sequence[InventoryDevice], separator: str = ",") -> bytes:

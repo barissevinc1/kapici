@@ -73,6 +73,17 @@ def test_csv_formulas_are_neutralised(start: str) -> None:
     assert [row[0], row[3], row[4]] == ["'" + bad] * 3
 
 
+@pytest.mark.parametrize("written", [",", ";", "\t"])
+@pytest.mark.parametrize("opened", [",", ";", "\t"])
+@pytest.mark.parametrize("text", ["a{}=1+1{}b", 'a{}"=1+1"', "a{}@x", "a\n=1+1", "{}=1"])
+def test_formulas_stay_text_with_another_separator(written: str, opened: str, text: str) -> None:
+    bad = text.replace("{}", opened)
+    content = export.to_csv([device(bad, bad, bad)], written).decode("utf-8-sig")
+    for line in content.splitlines():
+        for cell in line.split(opened):
+            assert not cell.lstrip('"').startswith(("=", "+", "-", "@"))
+
+
 def test_json_content() -> None:
     data = json.loads(export.to_json([device("Işık", "=1+1")], T0))
     assert data["exported_at"] == "2026-12-20T12:00:00+00:00"

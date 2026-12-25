@@ -9,15 +9,23 @@ from collections.abc import Callable
 from pathlib import Path
 
 
-def move(source: Path, target: Path) -> None:
-    """os.replace, waiting briefly while a virus scanner holds the file (Windows)."""
+def _patiently(action: Callable[[], None]) -> None:
+    """Try again for a moment while a virus scanner holds the file (Windows)."""
     for _ in range(5):
         try:
-            os.replace(source, target)
+            action()
             return
         except PermissionError:
             time.sleep(0.2)
-    os.replace(source, target)
+    action()
+
+
+def move(source: Path, target: Path) -> None:
+    _patiently(lambda: os.replace(source, target))
+
+
+def delete(path: Path) -> None:
+    _patiently(lambda: path.unlink(missing_ok=True))
 
 
 def replace(path: Path, fill: Callable[[Path], None]) -> None:
