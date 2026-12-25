@@ -1,5 +1,6 @@
 import functools
 import ipaddress
+import os
 import re
 import sqlite3
 import sys
@@ -211,6 +212,33 @@ def test_refused_backups(live: Path, saved: Path, damage: Callable[[Path], None]
     assert result.exit_code == 2, result.output
     assert "Error:" in result.output
     assert live.read_bytes() == before and kept() == []
+
+
+def open_files(folder: Path) -> list[str]:
+    links = [os.readlink(f"/proc/self/fd/{n}") for n in os.listdir("/proc/self/fd") if fd_ok(n)]
+    return [link for link in links if link.startswith(str(folder))]
+
+
+def fd_ok(number: str) -> bool:
+    return os.path.lexists(f"/proc/self/fd/{number}")
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="needs /proc")
+@pytest.mark.parametrize("damage", BAD.values(), ids=BAD.keys())
+def test_no_file_stays_open_after_an_error(
+    live: Path, saved: Path, tmp_path: Path, damage: Callable[[Path], None]
+) -> None:
+    # Windows cannot delete or move an open file. The error, which is still being handled when
+    # that happens, can hold on to one.
+    damage(saved)
+    with pytest.raises(backup.RefusedError) as refused:
+        backup.checked_copy(saved, tmp_path)
+    assert open_files(tmp_path) == [], refused
+    if saved.exists():
+        try:
+            backup.check_current(saved)
+        except Exception as error:
+            assert open_files(tmp_path) == [], error
 
 
 def test_older_backup_is_upgraded(live: Path, saved: Path) -> None:

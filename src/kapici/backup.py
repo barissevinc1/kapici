@@ -149,7 +149,7 @@ def checked_copy(source: Path, folder: Path) -> tuple[Path, Summary]:
                 raise RefusedError("The backup was made by a newer Kapici. Upgrade Kapici first.")
             found = conn.execute(
                 "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_stat%'"
-            )
+            ).fetchall()  # an unfinished query would keep the file open
             if version < 1 or {tuple(row) for row in found} != store.schema_objects(version):
                 raise RefusedError("The file is not a Kapici backup, or it was changed.")
             store.migrate(conn)
