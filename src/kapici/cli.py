@@ -25,6 +25,8 @@ from kapici import (
     backup,
     config,
     enrich,
+    export,
+    files,
     handover,
     names,
     notify,
@@ -421,6 +423,58 @@ def _nothing_restored(path: Path, exc: Exception) -> NoReturn:
 def _summary_text(s: backup.Summary) -> str:
     scan_time = _local(s.last_scan) if s.last_scan else "never"
     return f"{s.devices} device(s), last scan {scan_time}, home network {s.home or 'not recorded'}"
+
+
+@app.command("export")
+def export_command(
+    file: Annotated[
+        Path, typer.Argument(metavar="FILE", help="The file to write, ending in .csv or .json.")
+    ],
+    separator: Annotated[
+        str | None,
+        typer.Option(help="For CSV: ',' (default), ';' (Excel in Turkish, for example) or 'tab'."),
+    ] = None,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Overwrite an existing file without asking.")
+    ] = False,
+    db: DbOption = None,
+) -> None:
+    """Write the device list to a CSV or JSON file."""
+    kind = file.suffix.lower()
+    sign = export.SEPARATORS.get(separator or ",")
+    problem = None
+    if kind not in (".csv", ".json"):
+        problem = "the file name must end in .csv or .json."
+    elif separator is not None and kind == ".json":
+        problem = "--separator is only for CSV."
+    elif sign is None:
+        problem = "--separator must be ',', ';' or 'tab'."
+    if problem or sign is None:
+        typer.echo(f"Error: {problem}", err=True)
+        raise typer.Exit(code=2)
+
+    path = file.absolute()
+    overwrite = os.path.lexists(path)
+    if overwrite and not yes and not typer.confirm(f"{path} exists. Overwrite it?"):
+        typer.echo("Nothing changed.")
+        return
+    with _open_existing_store(db) as conn:
+        known = store.list_devices(conn)
+    content = (
+        export.to_csv(known, sign)
+        if kind == ".csv"
+        else export.to_json(known, datetime.now().astimezone())
+    )
+
+    def fill(temporary: Path) -> None:
+        temporary.write_bytes(content)
+
+    try:
+        (files.replace if overwrite else files.write_new)(path, fill)
+    except OSError as exc:
+        _file_not_written(exc, "export")
+    typer.echo(f"{len(known)} device(s) written to {path}.")
+    typer.echo("The file holds personal data: hide MAC addresses and names before you share it.")
 
 
 def _file_not_written(exc: OSError, what: str, note: str = "") -> NoReturn:
