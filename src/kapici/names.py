@@ -8,6 +8,8 @@ import unicodedata
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from kapici.texts import t
+
 if TYPE_CHECKING:
     from kapici.store import InventoryDevice
 
@@ -41,15 +43,15 @@ def clean_name(text: str) -> str:
     """The name as it will be stored."""
     name = unicodedata.normalize("NFC", text.strip(" "))
     if not name:
-        raise UnusableNameError("A name cannot be empty.")
+        raise UnusableNameError(t("A name cannot be empty."))
     if len(name) > MAX_LENGTH:
-        raise UnusableNameError(f"A name can have at most {MAX_LENGTH} characters.")
+        raise UnusableNameError(t("A name can have at most {count} characters.", count=MAX_LENGTH))
     if not name.isprintable():
         raise UnusableNameError(
-            "The name contains an invisible or control character. Type it instead of pasting it."
+            t("The name contains an invisible or control character. Type it instead of pasting it.")
         )
     if _as_mac(name) or _as_ip(name):
-        raise UnusableNameError("A name cannot look like an IP or MAC address.")
+        raise UnusableNameError(t("A name cannot look like an IP or MAC address."))
     return name
 
 

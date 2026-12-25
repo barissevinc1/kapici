@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from types import ModuleType
 
 from kapici import system
+from kapici.texts import t
 
 # Where to find system programs: never through a PATH that someone else may have set.
 SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
@@ -31,7 +32,7 @@ def backend() -> ModuleType:
 
         return schedule_windows
     if shutil.which("systemctl", path=SYSTEM_PATH) is None:
-        raise ScheduleError("Scheduled scans need systemd (or Windows).")
+        raise ScheduleError(t("Scheduled scans need systemd (or Windows)."))
     from kapici import schedule_linux
 
     return schedule_linux

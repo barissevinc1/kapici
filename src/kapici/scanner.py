@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from kapici import system
 from kapici.network import NetworkDetectionError, pick_local_network
+from kapici.texts import t
 
 DEFAULT_TIMEOUT = 2.0
 # Pause between ARP requests, so a scan never floods the network.
@@ -22,12 +23,12 @@ DEFAULT_INTER = 0.005
 def permission_hint() -> str:
     """What to do when packets cannot be sent, for this platform."""
     if system.is_windows():
-        return (
+        return t(
             "ARP scanning on Windows needs Npcap (https://npcap.com). Install it, then run "
             "Kapici again; if Npcap was installed in admin-only mode, use a terminal opened "
             'with "Run as administrator".'
         )
-    return (
+    return t(
         "ARP scanning needs raw socket access. Run with sudo, or grant only "
         "CAP_NET_RAW to the Python interpreter (see docs)."
     )
@@ -57,7 +58,9 @@ def _send_guard() -> Iterator[None]:
         # Npcap in admin-only mode fails to open the adapter with a plain OSError.
         if system.is_windows():
             # Could also be an adapter that just went away, so keep the real reason visible.
-            raise ScanPermissionError(f"{permission_hint()} (Npcap said: {exc})") from exc
+            raise ScanPermissionError(
+                t("{hint} (Npcap said: {error})", hint=permission_hint(), error=exc)
+            ) from exc
         raise
 
 
@@ -103,13 +106,13 @@ def probe_gateway(*, timeout: float = DEFAULT_TIMEOUT) -> Gateway:
     # "0.0.0.0" asks for the default route here; nothing is bound to it.
     iface, _source_ip, gateway_ip = conf.route.route("0.0.0.0")  # noqa: S104
     if not gateway_ip or gateway_ip == "0.0.0.0":  # noqa: S104
-        raise NetworkDetectionError("No default gateway found, so the home network is unknown.")
+        raise NetworkDetectionError(t("No default gateway found, so the home network is unknown."))
 
     packet = Ether(dst="ff:ff:ff:ff:ff:ff") / ARP(pdst=str(gateway_ip))
     with _send_guard():
         reply = srp1(packet, iface=str(iface), timeout=timeout, verbose=False)
     if reply is None:
-        raise NetworkDetectionError(f"The router at {gateway_ip} did not answer.")
+        raise NetworkDetectionError(t("The router at {ip} did not answer.", ip=gateway_ip))
     return Gateway(
         ip=ipaddress.IPv4Address(gateway_ip), mac=str(reply.hwsrc).lower(), iface=str(iface)
     )

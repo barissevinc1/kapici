@@ -10,6 +10,8 @@ import ipaddress
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from kapici.texts import mark, t
+
 # RFC 1918 private ranges. `ipaddress.is_private` is deliberately not used:
 # it also accepts loopback, link-local, CGNAT-adjacent and documentation ranges.
 PRIVATE_RANGES = (
@@ -63,9 +65,13 @@ def check_home(expected: HomeIdentity | None, actual: HomeIdentity) -> None:
     ):
         return
     raise NotHomeError(
-        f"Not on your home network (router {actual.gateway_ip} / {actual.gateway_mac.lower()}), "
-        "so nothing was scanned. If your router changed, run `kapici home forget` "
-        "and scan again."
+        t(
+            "Not on your home network (router {ip} / {mac}), "
+            "so nothing was scanned. If your router changed, run `kapici home forget` "
+            "and scan again.",
+            ip=actual.gateway_ip,
+            mac=actual.gateway_mac.lower(),
+        )
     )
 
 
@@ -74,21 +80,31 @@ def validate_target(cidr: str, *, allow_large: bool = False) -> ipaddress.IPv4Ne
     try:
         network = ipaddress.ip_network(cidr, strict=False)
     except ValueError as exc:
-        raise UnsafeTargetError(f"Not a valid network: {cidr!r}") from exc
+        raise UnsafeTargetError(t("Not a valid network: {cidr}", cidr=repr(cidr))) from exc
 
     if not isinstance(network, ipaddress.IPv4Network):
-        raise UnsafeTargetError("Only IPv4 networks are supported.")
+        raise UnsafeTargetError(t("Only IPv4 networks are supported."))
 
     if not any(network.subnet_of(private) for private in PRIVATE_RANGES):
         raise UnsafeTargetError(
-            f"{network} is not a private network (10/8, 172.16/12, 192.168/16). "
-            "Kapici only scans networks you own."
+            t(
+                "{network} is not a private network (10/8, 172.16/12, 192.168/16). "
+                "Kapici only scans networks you own.",
+                network=network,
+            )
         )
 
     min_prefix = HARD_MIN_PREFIX if allow_large else DEFAULT_MIN_PREFIX
     if network.prefixlen < min_prefix:
-        hint = "" if allow_large else " Use --allow-large if this really is your network."
-        raise UnsafeTargetError(f"{network} is too large (smaller than /{min_prefix}).{hint}")
+        text = (
+            mark("{network} is too large (smaller than /{prefix}).")
+            if allow_large
+            else mark(
+                "{network} is too large (smaller than /{prefix}). "
+                "Use --allow-large if this really is your network."
+            )
+        )
+        raise UnsafeTargetError(t(text, network=network, prefix=min_prefix))
 
     return network
 
@@ -110,8 +126,12 @@ def pick_local_network(
 
     if not candidates:
         raise NetworkDetectionError(
-            f"Could not find the local network of {iface} ({source_ip}). "
-            "Pass it explicitly, e.g. --network 192.168.1.0/24."
+            t(
+                "Could not find the local network of {iface} ({source_ip}). "
+                "Pass it explicitly, e.g. --network 192.168.1.0/24.",
+                iface=iface,
+                source_ip=source_ip,
+            )
         )
     # The most specific route is the real LAN.
     return max(candidates, key=lambda n: n.prefixlen)

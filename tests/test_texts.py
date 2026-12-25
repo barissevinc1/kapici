@@ -89,7 +89,32 @@ TWO_WORDS = re.compile(r"[^\W\d_]{2,}.*\s.*[^\W\d_]{2,}", re.DOTALL)
 # Texts that are never translated: the start of each, and why.
 EXCEPTIONS: dict[str, dict[str, str]] = {
     "cli.py": {"kapici scan": "a command", "sudo kapici scan": "a command"},
+    "backup.py": {
+        "typeof({})": "SQL",
+        "mac, last_ip": "column names",
+        "id, ": "column names",
+        "scan_id, ": "column names",
+    },
+    "config.py": {
+        "^(?P<key>": "a pattern",
+        "[notify]\nserver = ": "written into the config file",
+    },
+    "handover.py": {"still root": "caught in the child process"},
+    "scanner.py": {"not available at layer 2": "compared with a message from Scapy"},
+    "schedule_linux.py": {
+        "-P -m kapici scan": "a command",
+        "# Written by `kapici schedule install`": "a unit file",
+    },
+    "schedule_windows.py": {
+        "-P -m kapici scan": "a command",
+        "<?xml": "the task",
+        "Kapici scan (": "the name of the task",
+        "incomplete task": "caught in the same function",
+    },
 }
+
+
+LATER = ("turkish.py", "notify.py", "runlog.py", "scheduled.py")
 
 
 def _unmarked(module: str) -> list[str]:
@@ -117,7 +142,9 @@ def _unmarked(module: str) -> list[str]:
     return found
 
 
-@pytest.mark.parametrize("module", ["cli.py", "language.py", "texts.py"])
+@pytest.mark.parametrize(
+    "module", [path.name for path in sorted(SOURCE.glob("*.py")) if path.name not in LATER]
+)
 def test_no_unmarked_text(module: str) -> None:
     allowed = tuple(EXCEPTIONS.get(module, {}))
     assert [text for text in _unmarked(module) if not text.startswith(allowed or "\0")] == []

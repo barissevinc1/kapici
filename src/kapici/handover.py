@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from kapici.schedule import ScheduleError
+from kapici.texts import t
 
 if TYPE_CHECKING:
     from pwd import struct_passwd
@@ -78,7 +79,7 @@ def copy_to_user(root_home: Path, user: struct_passwd) -> None:
         database = _snapshot(root_home / _DB)
         config = (root_home / _CONFIG).read_bytes() if (root_home / _CONFIG).exists() else None
     except (OSError, sqlite3.Error) as exc:
-        raise ScheduleError("Root's inventory could not be read.") from exc
+        raise ScheduleError(t("Root's inventory could not be read.")) from exc
 
     home = Path(user.pw_dir)
 
@@ -92,7 +93,7 @@ def copy_to_user(root_home: Path, user: struct_passwd) -> None:
         _write_new(path, database)
 
     if not as_user(user, write):
-        raise ScheduleError(f"The inventory could not be copied to {home}.")
+        raise ScheduleError(t("The inventory could not be copied to {path}.", path=home))
 
 
 def as_user(user: struct_passwd, action: Callable[[], None]) -> bool:

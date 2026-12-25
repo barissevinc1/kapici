@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from kapici import files, store
+from kapici.texts import t
 
 # The name of the private copy that is checked before a restore.
 CHECKED = "checked.db"
@@ -67,7 +68,7 @@ class StrandedError(Exception):
     """The damaged inventory was moved to `kept` and could not be moved back."""
 
     def __init__(self, kept: Path) -> None:
-        super().__init__(f"The damaged inventory is now at {kept}")
+        super().__init__(t("The damaged inventory is now at {path}", path=kept))
         self.kept = kept
 
 
@@ -100,7 +101,7 @@ def _copy(source: sqlite3.Connection, target: Path) -> None:
     def progress(status: int, remaining: int, total: int) -> None:
         # Connection.backup would try again forever; SQLite has waited its normal time by now.
         if status in _BUSY:
-            raise LockedError("database is locked")
+            raise LockedError(t("database is locked"))
 
     with closing(sqlite3.connect(target)) as copy:
         source.backup(copy, progress=progress)
@@ -132,43 +133,43 @@ def _is_dangerous(ch: str) -> bool:
 def _check(conn: sqlite3.Connection) -> Summary:
     """Read everything Kapici shows or acts on; ValueError or TypeError if any of it is wrong."""
     if [row[0] for row in conn.execute("PRAGMA integrity_check")] != ["ok"]:
-        raise ValueError("the file is damaged")
+        raise ValueError(t("the file is damaged"))
     tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if not tables.issuperset(_TABLES):
-        raise ValueError("a table is missing")
+        raise ValueError(t("a table is missing"))
     if conn.execute("PRAGMA foreign_key_check").fetchall():
-        raise ValueError("records are missing")
+        raise ValueError(t("records are missing"))
     for table, (required, optional) in _TEXT.items():
         wrong = [f"typeof({c}) != 'text'" for c in required]
         wrong += [f"typeof({c}) NOT IN ('text', 'null')" for c in optional]
         query = f"SELECT count(*) FROM {table} WHERE {' OR '.join(wrong)}"  # noqa: S608
         if conn.execute(query).fetchall()[0][0]:
-            raise ValueError(f"a value in {table} is not text")
+            raise ValueError(t("a value in {table} is not text", table=table))
 
     devices = store.list_devices(conn)
     moments = []
     for d in devices:
         ipaddress.IPv4Address(d.last_ip)
         if not _MAC.fullmatch(d.mac):
-            raise ValueError("a MAC address is not valid")
+            raise ValueError(t("a MAC address is not valid"))
         moments += [d.first_seen, d.last_seen]
         if any(map(_is_hidden, (d.alias or "") + (d.hostname or ""))) or any(
             map(_is_dangerous, d.vendor or "")
         ):
-            raise ValueError("a device name contains hidden characters")
+            raise ValueError(t("a device name contains hidden characters"))
     home = store.get_home(conn)
     if home:
         moments.append(home.recorded_at)
         if not _MAC.fullmatch(home.identity.gateway_mac):
-            raise ValueError("the router address is not valid")
+            raise ValueError(t("the router address is not valid"))
     started = conn.execute("SELECT started_at FROM scans ORDER BY id DESC LIMIT 1").fetchall()
     last_scan = datetime.fromisoformat(started[0][0]) if started else None
     if last_scan:
         moments.append(last_scan)
     if any(moment.tzinfo is None for moment in moments):
-        raise ValueError("a time has no time zone")
+        raise ValueError(t("a time has no time zone"))
     if any(not 1970 < moment.year < 9999 for moment in moments):
-        raise ValueError("a time is impossible")  # and has no local time on every system
+        raise ValueError(t("a time is impossible"))  # and has no local time on every system
     return Summary(len(devices), last_scan, str(home.identity.network) if home else None)
 
 
@@ -204,7 +205,7 @@ def checked_copy(source: Path, folder: Path) -> tuple[Path, Summary]:
     target = folder / CHECKED
     try:
         if not source.is_file():
-            raise RefusedError(f"There is no file {source}.")
+            raise RefusedError(t("There is no file {path}.", path=source))
         with closing(sqlite3.connect(source)) as original:
             _copy(original, target)
         with closing(sqlite3.connect(target)) as conn:
@@ -212,7 +213,9 @@ def checked_copy(source: Path, folder: Path) -> tuple[Path, Summary]:
             conn.execute("PRAGMA trusted_schema = OFF")
             version = int(conn.execute("PRAGMA user_version").fetchone()[0])
             if version > store.SCHEMA_VERSION:
-                raise RefusedError("The backup was made by a newer Kapici. Upgrade Kapici first.")
+                raise RefusedError(
+                    t("The backup was made by a newer Kapici. Upgrade Kapici first.")
+                )
             # SQLite's own statistics are fine. (fetchall, because an unfinished query would keep
             # the file open.)
             found = conn.execute(
@@ -220,13 +223,13 @@ def checked_copy(source: Path, folder: Path) -> tuple[Path, Summary]:
                 "WHERE NOT (type = 'table' AND name IN ('sqlite_stat1', 'sqlite_stat4'))"
             ).fetchall()
             if version < 1 or {tuple(row) for row in found} != store.schema_objects(version):
-                raise RefusedError("The file is not a Kapici backup, or it was changed.")
+                raise RefusedError(t("The file is not a Kapici backup, or it was changed."))
             store.migrate(conn)
             return target, _check(conn)
     except RefusedError:
         raise
     except (OSError, sqlite3.Error, ValueError, TypeError) as exc:
-        raise RefusedError(f"The backup cannot be used: {exc}.") from exc
+        raise RefusedError(t("The backup cannot be used: {error}.", error=exc)) from exc
 
 
 def replace_contents(conn: sqlite3.Connection, saved: Path, keep: Path) -> None:

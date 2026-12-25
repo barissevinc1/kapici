@@ -79,7 +79,7 @@ def _read(path: Path) -> dict[str, Any] | None:
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise ConfigError(t("{path} is not valid TOML: {error}", path=path, error=exc)) from exc
     except OSError as exc:
-        raise ConfigError(f"Cannot read {path}: {exc.strerror}") from exc
+        raise ConfigError(t("Cannot read {path}: {error}", path=path, error=exc.strerror)) from exc
 
 
 def read_language(path: Path | None = None) -> object:
@@ -153,38 +153,49 @@ def load_notify_config(
         return None
     section = data["notify"]
     if not isinstance(section, dict):
-        raise ConfigError(f"[notify] in {path} must be a section.")
+        raise ConfigError(t("[notify] in {path} must be a section.", path=path))
 
     topic = section.get("topic")
     if not isinstance(topic, str) or not _TOPIC.fullmatch(topic):
         raise ConfigError(
-            f"[notify] topic in {path} must be 1-64 letters, digits, '-' or '_'. "
-            "Run `kapici notify init` to generate one."
+            t(
+                "[notify] topic in {path} must be 1-64 letters, digits, '-' or '_'. "
+                "Run `kapici notify init` to generate one.",
+                path=path,
+            )
         )
 
     file_token = section.get("token")
     if file_token is not None and not isinstance(file_token, str):
-        raise ConfigError(f"[notify] token in {path} must be a string.")
+        raise ConfigError(t("[notify] token in {path} must be a string.", path=path))
     if file_token and not system.is_windows() and path.stat().st_mode & 0o077:
         raise ConfigError(
-            f"{path} holds a token but other users can read it. Run `chmod 600 {path}`, "
-            f"or remove the token from the file and set {TOKEN_ENV} instead."
+            t(
+                "{path} holds a token but other users can read it. Run `chmod 600 {path}`, "
+                "or remove the token from the file and set {variable} instead.",
+                path=path,
+                variable=TOKEN_ENV,
+            )
         )
     token = env.get(TOKEN_ENV, "").strip() or file_token or None
     if token is not None and not _TOKEN.fullmatch(token):
         raise ConfigError(
-            f"The ntfy token ({TOKEN_ENV}, or token in {path}) contains a space, a line break "
-            "or another character that tokens never have."
+            t(
+                "The ntfy token ({variable}, or token in {path}) contains a space, a line break "
+                "or another character that tokens never have.",
+                variable=TOKEN_ENV,
+                path=path,
+            )
         )
 
     allow_http = section.get("allow_http", False)
     if not isinstance(allow_http, bool):
-        raise ConfigError(f"[notify] allow_http in {path} must be true or false.")
+        raise ConfigError(t("[notify] allow_http in {path} must be true or false.", path=path))
     server = _check_server(section.get("server", DEFAULT_SERVER), path, allow_http, token)
 
     detail = section.get("detail", "minimal")
     if detail not in DETAILS:
-        raise ConfigError(f'[notify] detail in {path} must be "minimal" or "full".')
+        raise ConfigError(t('[notify] detail in {path} must be "minimal" or "full".', path=path))
 
     events = section.get("events", ["new"])
     if (
@@ -193,7 +204,10 @@ def load_notify_config(
         or not all(isinstance(e, str) and e in EVENT_TYPES for e in events)
     ):
         raise ConfigError(
-            f'[notify] events in {path} must be a list of "new", "back" and "ip_changed".'
+            t(
+                '[notify] events in {path} must be a list of "new", "back" and "ip_changed".',
+                path=path,
+            )
         )
 
     return NotifyConfig(
@@ -208,7 +222,7 @@ def load_notify_config(
 
 def _check_server(value: object, path: Path, allow_http: bool, token: str | None) -> str:
     if not isinstance(value, str):
-        raise ConfigError(f"[notify] server in {path} must be a URL.")
+        raise ConfigError(t("[notify] server in {path} must be a URL.", path=path))
     server = value.rstrip("/")
     try:
         parts = urlsplit(server)
@@ -217,24 +231,34 @@ def _check_server(value: object, path: Path, allow_http: bool, token: str | None
     except ValueError:  # also an unclosed "[" in an IPv6 address
         host = None
     if host is None or parts.scheme not in ("https", "http") or not _SERVER.fullmatch(server):
-        raise ConfigError(f"[notify] server in {path} must be an https:// URL.")
+        raise ConfigError(t("[notify] server in {path} must be an https:// URL.", path=path))
     if "?" in server or "#" in server:
-        raise ConfigError(f"[notify] server in {path} must not contain '?' or '#'.")
+        raise ConfigError(t("[notify] server in {path} must not contain '?' or '#'.", path=path))
     if "@" in parts.netloc:
         raise ConfigError(
-            f"[notify] server in {path} must not contain a user name or password. "
-            f"Put an access token in {TOKEN_ENV} instead."
+            t(
+                "[notify] server in {path} must not contain a user name or password. "
+                "Put an access token in {variable} instead.",
+                path=path,
+                variable=TOKEN_ENV,
+            )
         )
     if parts.scheme == "http":
         if token is not None:
             raise ConfigError(
-                f"[notify] server in {path} uses plain http://, which is never used with a "
-                "token: the token would travel unencrypted. Use https://."
+                t(
+                    "[notify] server in {path} uses plain http://, which is never used with a "
+                    "token: the token would travel unencrypted. Use https://.",
+                    path=path,
+                )
             )
         if not allow_http:
             raise ConfigError(
-                f"[notify] server in {path} must start with https:// "
-                "(set allow_http = true to allow http:// without a token)."
+                t(
+                    "[notify] server in {path} must start with https:// "
+                    "(set allow_http = true to allow http:// without a token).",
+                    path=path,
+                )
             )
     return server
 
@@ -244,7 +268,7 @@ def init_notify_config(path: Path | None = None) -> NotifyConfig:
     path = path or default_config_path()
     existing = _read(path)
     if existing is not None and "notify" in existing:
-        raise ConfigError(f"{path} already has a [notify] section; edit it there.")
+        raise ConfigError(t("{path} already has a [notify] section; edit it there.", path=path))
 
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -269,9 +293,9 @@ def init_notify_config(path: Path | None = None) -> NotifyConfig:
         with path.open("a", encoding="utf-8") as fh:
             fh.write(prefix + section)
     except OSError as exc:
-        raise ConfigError(f"Cannot write {path}: {exc.strerror}") from exc
+        raise ConfigError(t("Cannot write {path}: {error}", path=path, error=exc.strerror)) from exc
 
     created = load_notify_config(path)
     if created is None:  # pragma: no cover - we just wrote the section
-        raise ConfigError(f"Could not write the [notify] section to {path}.")
+        raise ConfigError(t("Could not write the [notify] section to {path}.", path=path))
     return created

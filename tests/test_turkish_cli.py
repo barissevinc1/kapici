@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from kapici import cli, export, scanner, store, system, texts
+from kapici import cli, config, export, scanner, store, system, texts
 from kapici.cli import app
 
 runner = CliRunner()
@@ -232,3 +232,62 @@ def test_chosen_encoding_is_kept(
 ) -> None:
     monkeypatch.setenv(name, "1")
     assert _written(monkeypatch) == "ağ ı ş".encode("cp1254")
+
+
+@pytest.mark.parametrize(
+    ("config_text", "expected"),
+    [
+        ("[notify", "geçerli bir TOML dosyası değil"),
+        ("notify = 1", "bir bölüm olmalı"),
+        ('[notify]\ntopic = "gizli konu"', "topic 1-64 karakter"),
+        ('[notify]\ntopic = "gizli"\ntoken = "tk gizli"', "token'larda hiç bulunmayan"),
+        ('[notify]\ntopic = "gizli"\nserver = "http://x"', "allow_http = true yazın"),
+        ('[notify]\ntopic = "gizli"\nserver = "http://x"\ntoken = "tkgizli"', "şifrelenmeden"),
+        ('[notify]\ntopic = "gizli"\nserver = "https://gizli:p@x"', "parola içermemeli"),
+        ('[notify]\ntopic = "gizli"\ndetail = "gizli"', '"minimal" veya "full"'),
+    ],
+)
+def test_config_errors_in_turkish_hide_secrets(
+    turkish: None, config_text: str, expected: str
+) -> None:
+    path = config.default_config_path()
+    path.parent.mkdir(parents=True)
+    path.write_text(config_text, encoding="utf-8")
+    path.chmod(0o600)
+    result = runner.invoke(app, ["notify", "test"])
+    assert result.exit_code == 6
+    assert expected in result.output
+    assert "gizli" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        (["scan", "-n", "8.8.8.0/24"], "özel bir ağ değil"),
+        (["scan", "-n", "10.0.0.0/8"], "--allow-large kullanın"),
+        (["scan", "-n", "10.0.0.0/8", "--allow-large"], "en büyük ağ: /16"),
+        (["restore", "broken.db"], "Yedek kullanılamıyor"),
+        (["restore", "yok.db"], "Böyle bir dosya yok"),
+        (["name", "set", "192.168.1.5", " "], "Ad boş olamaz"),
+        (["name", "set", "192.168.1.5", "10.0.0.1"], "benzeyemez"),
+    ],
+)
+def test_errors_in_turkish(turkish: None, args: list[str], expected: str) -> None:
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2
+    assert expected in result.output
+
+
+@pytest.mark.parametrize(("windows", "expected"), [(True, "Npcap'i kurup"), (False, "ham soket")])
+def test_missing_permission_in_turkish(
+    monkeypatch: pytest.MonkeyPatch, turkish: None, windows: bool, expected: str
+) -> None:
+    monkeypatch.setattr(system, "is_windows", lambda: windows)
+
+    def refuse(**kwargs: object) -> None:
+        raise scanner.ScanPermissionError(scanner.permission_hint())
+
+    monkeypatch.setattr(scanner, "probe_gateway", refuse)
+    result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
+    assert result.exit_code == 3
+    assert expected in result.output

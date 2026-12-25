@@ -19,6 +19,7 @@ from kapici import system
 from kapici.enrich import DeviceInfo
 from kapici.network import HomeIdentity
 from kapici.scanner import Device
+from kapici.texts import t
 
 SCHEMA_VERSION = 2
 
@@ -176,8 +177,12 @@ def migrate(conn: sqlite3.Connection, path: Path | None = None) -> None:
     current = int(conn.execute("PRAGMA user_version").fetchone()[0])
     if current > SCHEMA_VERSION:
         raise RuntimeError(
-            f"Database schema v{current} is newer than this Kapici (v{SCHEMA_VERSION}). "
-            "Upgrade Kapici or restore a backup."
+            t(
+                "Database schema v{found} is newer than this Kapici (v{known}). "
+                "Upgrade Kapici or restore a backup.",
+                found=current,
+                known=SCHEMA_VERSION,
+            )
         )
     if current == SCHEMA_VERSION:
         return
@@ -232,7 +237,7 @@ def record_scan(
             (str(network), stamp, len(found), int(baseline)),
         ).lastrowid
         if scan_id is None:  # pragma: no cover - SQLite always returns a rowid here
-            raise RuntimeError("Could not record the scan.")
+            raise RuntimeError(t("Could not record the scan."))
 
         for device in found:
             ip = str(device.ip)

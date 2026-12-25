@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from kapici.schedule import SYSTEM_PATH, Job, ScheduleError
+from kapici.texts import t
 
 if TYPE_CHECKING:
     from pwd import struct_passwd
@@ -29,7 +30,7 @@ ARGUMENTS = "-P -m kapici scan --scheduled"
 def _quote(value: str, *, command: bool = False) -> str:
     """Quote a value for a unit file, where %, and $ in commands, are special."""
     if re.search(r"[\x00-\x1f\x7f]", value):
-        raise ScheduleError("A path contains a control character, so systemd cannot use it.")
+        raise ScheduleError(t("A path contains a control character, so systemd cannot use it."))
     value = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
     return '"' + (value.replace("$", "$$") if command else value) + '"'
 
@@ -41,7 +42,7 @@ def _unquote(value: str) -> str:
 
 def service_unit(program: str, user: str, data_folder: Path) -> str:
     if user == "root" or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", user):
-        raise ScheduleError(f"Scheduled scans cannot run as {user!r}.")
+        raise ScheduleError(t("Scheduled scans cannot run as {user}.", user=repr(user)))
     return f"""# Written by `kapici schedule install`.
 [Unit]
 Description=Kapici: scan your own home network for new devices
@@ -87,7 +88,9 @@ def program() -> str:
 
 def _need_root(action: str) -> None:
     if os.geteuid() != 0:
-        raise ScheduleError(f"Changing systemd units needs root: `sudo kapici schedule {action}`.")
+        raise ScheduleError(
+            t("Changing systemd units needs root: `sudo kapici schedule {action}`.", action=action)
+        )
 
 
 def target_user() -> struct_passwd:
@@ -102,8 +105,10 @@ def target_user() -> struct_passwd:
     except (ValueError, KeyError, OverflowError):
         pass
     raise ScheduleError(
-        "Scheduled scans never run as root. Run `sudo kapici schedule install` from your "
-        "normal account instead of a root login."
+        t(
+            "Scheduled scans never run as root. Run `sudo kapici schedule install` from your "
+            "normal account instead of a root login."
+        )
     )
 
 
@@ -126,13 +131,17 @@ def data_folder(user: struct_passwd) -> Path:
 def _run(args: list[str]) -> subprocess.CompletedProcess[bytes]:
     path = shutil.which(args[0], path=SYSTEM_PATH)
     if path is None:
-        raise ScheduleError(f"{args[0]} was not found; scheduled scans need systemd.")
+        raise ScheduleError(
+            t("{program} was not found; scheduled scans need systemd.", program=args[0])
+        )
     try:
         return subprocess.run(  # noqa: S603  (program from the system folders, no shell)
             [path, *args[1:]], capture_output=True, timeout=60, check=False, cwd="/"
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise ScheduleError(f"{args[0]} could not be run ({type(exc).__name__}).") from exc
+        raise ScheduleError(
+            t("{program} could not be run ({error}).", program=args[0], error=type(exc).__name__)
+        ) from exc
 
 
 def run_as(user: struct_passwd, args: list[str]) -> subprocess.CompletedProcess[bytes]:
@@ -146,7 +155,9 @@ def _systemctl(*args: str) -> None:
     result = _run(["systemctl", *args])
     if result.returncode != 0:
         reason = result.stderr.decode("utf-8", "replace").strip()
-        raise ScheduleError(f"systemctl {args[0]} failed. {reason}")
+        raise ScheduleError(
+            t("systemctl {command} failed. {reason}", command=args[0], reason=reason)
+        )
 
 
 def install(minutes: int) -> None:
@@ -155,7 +166,9 @@ def install(minutes: int) -> None:
     user = target_user()
     service = service_unit(program(), user.pw_name, data_folder(user))
     if run_as(user, ["version"]).returncode != 0:
-        raise ScheduleError(f"{user.pw_name} cannot run Kapici from {sys.prefix}.")
+        raise ScheduleError(
+            t("{user} cannot run Kapici from {prefix}.", user=user.pw_name, prefix=sys.prefix)
+        )
 
     files = {UNIT_DIR / SERVICE: service, UNIT_DIR / TIMER: timer_unit(minutes)}
     before = {path: path.read_bytes() if path.exists() else None for path in files}
@@ -168,7 +181,7 @@ def install(minutes: int) -> None:
         _systemctl("restart", TIMER)
     except (OSError, ScheduleError) as exc:
         _roll_back(before)
-        raise ScheduleError(f"The schedule was not installed. {exc}") from exc
+        raise ScheduleError(t("The schedule was not installed. {error}", error=exc)) from exc
 
 
 def _roll_back(before: dict[Path, bytes | None]) -> None:
@@ -197,12 +210,12 @@ def query() -> Job | None:
     except FileNotFoundError:
         return None
     except (OSError, UnicodeDecodeError) as exc:
-        raise ScheduleError("The Kapici units could not be read.") from exc
+        raise ScheduleError(t("The Kapici units could not be read.")) from exc
     command = re.search(r'^ExecStart="((?:[^"\\]|\\.)*)"', service, re.MULTILINE)
     interval = re.search(r"^OnUnitInactiveSec=(\d+)min$", timer, re.MULTILINE)
     if command is None or interval is None:
         raise ScheduleError(
-            "The Kapici units were changed by hand. Run `sudo kapici schedule install` again."
+            t("The Kapici units were changed by hand. Run `sudo kapici schedule install` again.")
         )
     return Job(program=_unquote(command.group(1)), minutes=int(interval.group(1)))
 
@@ -217,6 +230,8 @@ def remove() -> bool:
         for path in files:
             path.unlink(missing_ok=True)
     except OSError as exc:
-        raise ScheduleError(f"Could not delete {exc.filename}: {exc.strerror}") from exc
+        raise ScheduleError(
+            t("Could not delete {path}: {error}", path=exc.filename, error=exc.strerror)
+        ) from exc
     _systemctl("daemon-reload")
     return True
