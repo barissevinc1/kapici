@@ -79,4 +79,45 @@ def test_translation_matches(english: str) -> None:
     assert _placeholders(turkish) == _placeholders(english)
     commands = re.compile(r"`[^`]+`")
     assert sorted(commands.findall(turkish)) == sorted(commands.findall(english))
+    options = re.compile(r"(?<!\S)--[a-z-]+")
+    assert sorted(options.findall(turkish)) == sorted(options.findall(english))
     assert turkish.count("\n") == english.count("\n")
+
+
+SQL = re.compile(r"\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|PRAGMA|ALTER|BEGIN|DROP|ATTACH|DETACH)\b")
+TWO_WORDS = re.compile(r"[^\W\d_]{2,}.*\s.*[^\W\d_]{2,}", re.DOTALL)
+# Texts that are never translated: the start of each, and why.
+EXCEPTIONS: dict[str, dict[str, str]] = {
+    "cli.py": {"kapici scan": "a command", "sudo kapici scan": "a command"},
+}
+
+
+def _unmarked(module: str) -> list[str]:
+    tree = ast.parse((SOURCE / module).read_text(encoding="utf-8"))
+    skip: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            skip.add(id(node.value))  # a docstring
+        elif isinstance(node, ast.Call) and _called(node.func) in ("t", "mark"):
+            skip.add(id(node.args[0]))
+        elif isinstance(node, ast.JoinedStr):
+            skip.update(id(part) for part in node.values)
+    found = []
+    for node in ast.walk(tree):
+        if id(node) in skip:
+            continue
+        if isinstance(node, ast.JoinedStr):
+            text = "".join(p.value if isinstance(p, ast.Constant) else "{}" for p in node.values)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            text = node.value
+        else:
+            continue
+        if TWO_WORDS.search(text) and not SQL.match(text):
+            found.append(text)
+    return found
+
+
+@pytest.mark.parametrize("module", ["cli.py", "language.py", "texts.py"])
+def test_no_unmarked_text(module: str) -> None:
+    allowed = tuple(EXCEPTIONS.get(module, {}))
+    assert [text for text in _unmarked(module) if not text.startswith(allowed or "\0")] == []
