@@ -11,18 +11,22 @@ import os
 import shlex
 import sqlite3
 import sys
+import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, TextIO
+from typing import Annotated, NoReturn, TextIO
 
 import typer
 
 from kapici import (
     __version__,
+    backup,
     config,
     enrich,
+    export,
+    files,
     handover,
     names,
     notify,
@@ -312,6 +316,190 @@ def _notify_after_scan(conn: sqlite3.Connection) -> None:
         return
     if sent:
         typer.echo(f"Notification sent ({sent} device(s)).", err=True)
+
+
+@app.command("backup")
+def backup_command(
+    dest: Annotated[
+        Path | None,
+        typer.Argument(
+            metavar="DEST",
+            help="A folder or a new file. Default: the backups folder next to the inventory.",
+        ),
+    ] = None,
+    db: DbOption = None,
+) -> None:
+    """Save a copy of the inventory. Safe while a scan is running."""
+    now = datetime.now().astimezone()
+    with _open_existing_store(db) as conn:
+        try:
+            count = backup.check_open(conn).devices
+        except backup.DamagedError as exc:
+            typer.echo(
+                f"Error: the inventory is damaged ({exc}), so no backup was made. "
+                "Go back to an earlier one with `kapici restore`.",
+                err=True,
+            )
+            raise typer.Exit(code=4) from exc
+        try:
+            if dest is None:
+                folder = backup.backups_folder(db or store.default_db_path())
+                folder.mkdir(mode=0o700, exist_ok=True)
+                path = backup.free_path(folder, now)
+            else:
+                path = backup.free_path(dest, now) if dest.is_dir() else dest
+            path = path.absolute()
+            backup.create(conn, path)
+        except OSError as exc:
+            _file_not_written(exc, "backup")
+    typer.echo(f"Backup written to {path} ({count} device(s)).")
+    typer.echo("It holds personal data. Notification settings are not included.")
+
+
+@app.command("restore")
+def restore_command(
+    file: Annotated[Path, typer.Argument(metavar="FILE", help="A file made by `kapici backup`.")],
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation.")] = False,
+    db: DbOption = None,
+) -> None:
+    """Go back to a backup. The current inventory is saved first."""
+    path = (db or store.default_db_path()).absolute()
+    folder = Path(tempfile.mkdtemp(prefix="kapici-"))
+    try:
+        _restore(file, path, folder, ask=not yes, option=f' --db "{path}"' if db else "")
+    finally:
+        try:
+            files.delete(folder / backup.CHECKED)
+            folder.rmdir()
+        except OSError:
+            typer.echo(
+                f"Warning: a temporary copy could not be deleted. Delete {folder} yourself; "
+                "it holds personal data.",
+                err=True,
+            )
+
+
+def _restore(file: Path, path: Path, folder: Path, *, ask: bool, option: str) -> None:
+    try:
+        saved, summary = backup.checked_copy(file, folder)
+    except backup.RefusedError as exc:
+        typer.echo(f"Error: {exc} Nothing was changed.", err=True)
+        raise typer.Exit(code=2) from exc
+
+    present: backup.Summary | None = None
+    damaged = False
+    try:
+        if path.exists():
+            present = backup.check_current(path)
+            typer.echo(f"Current inventory: {_summary_text(present)}")
+    except backup.DamagedError as exc:
+        damaged = True
+        typer.echo(f"Current inventory: damaged ({exc}); it will be kept as a file.")
+    except (OSError, sqlite3.Error, RuntimeError) as exc:
+        _nothing_restored(path, exc)
+    typer.echo(f"Backup:            {_summary_text(summary)}")
+    if ask and not typer.confirm("Replace the current inventory with the backup?"):
+        typer.echo("Nothing changed.")
+        return
+
+    kept: Path | None = None
+    try:
+        if present or damaged:
+            backups = backup.backups_folder(path)
+            backups.mkdir(mode=0o700, exist_ok=True)
+            kept = backup.free_path(backups, datetime.now().astimezone(), "before-restore")
+        if kept is None:
+            backup.put_in_place(saved, path)
+        elif damaged:
+            backup.replace_damaged(saved, path, kept)
+        else:
+            with closing(store.open_db(path)) as conn:
+                backup.replace_contents(conn, saved, kept)
+    except backup.StrandedError as exc:
+        typer.echo(f"Error: the restore failed. {exc}. Move it back to {path}.", err=True)
+        raise typer.Exit(code=8) from exc
+    except OSError as exc:
+        what = "copy of the current inventory" if kept else "inventory"
+        _file_not_written(exc, what, " Nothing was changed.")
+    except (sqlite3.Error, RuntimeError) as exc:
+        _nothing_restored(path, exc)
+
+    typer.echo(f"Restored {summary.devices} device(s) from {file}.")
+    if damaged:
+        typer.echo(f"The damaged inventory was kept as {kept}.")
+    elif kept:
+        typer.echo(f'To undo: kapici restore "{kept}"{option}')
+    typer.echo("Devices first seen after the backup was made will show up as NEW again.")
+
+
+def _nothing_restored(path: Path, exc: Exception) -> NoReturn:
+    typer.echo(f"Error: cannot use the inventory at {path}: {exc}. Nothing was changed.", err=True)
+    raise typer.Exit(code=4) from exc
+
+
+def _summary_text(s: backup.Summary) -> str:
+    scan_time = _local(s.last_scan) if s.last_scan else "never"
+    return f"{s.devices} device(s), last scan {scan_time}, home network {s.home or 'not recorded'}"
+
+
+@app.command("export")
+def export_command(
+    file: Annotated[
+        Path, typer.Argument(metavar="FILE", help="The file to write, ending in .csv or .json.")
+    ],
+    separator: Annotated[
+        str | None,
+        typer.Option(help="For CSV: ',' (default), ';' (Excel in Turkish, for example) or 'tab'."),
+    ] = None,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help="Overwrite an existing file without asking.")
+    ] = False,
+    db: DbOption = None,
+) -> None:
+    """Write the device list to a CSV or JSON file."""
+    kind = file.suffix.lower()
+    sign = export.SEPARATORS.get(separator or ",")
+    problem = None
+    if kind not in (".csv", ".json"):
+        problem = "the file name must end in .csv or .json."
+    elif separator is not None and kind == ".json":
+        problem = "--separator is only for CSV."
+    elif sign is None:
+        problem = "--separator must be ',', ';' or 'tab'."
+    if problem or sign is None:
+        typer.echo(f"Error: {problem}", err=True)
+        raise typer.Exit(code=2)
+
+    path = file.absolute()
+    overwrite = os.path.lexists(path)
+    if overwrite and not yes and not typer.confirm(f"{path} exists. Overwrite it?"):
+        typer.echo("Nothing changed.")
+        return
+    with _open_existing_store(db) as conn:
+        known = store.list_devices(conn)
+    content = (
+        export.to_csv(known, sign)
+        if kind == ".csv"
+        else export.to_json(known, datetime.now().astimezone())
+    )
+
+    def fill(temporary: Path) -> None:
+        temporary.write_bytes(content)
+
+    try:
+        (files.replace if overwrite else files.write_new)(path, fill)
+    except OSError as exc:
+        _file_not_written(exc, "export")
+    typer.echo(f"{len(known)} device(s) written to {path}.")
+    typer.echo("The file holds personal data: hide MAC addresses and names before you share it.")
+
+
+def _file_not_written(exc: OSError, what: str, note: str = "") -> NoReturn:
+    if isinstance(exc, FileExistsError):
+        typer.echo(f"Error: {exc.filename} already exists; nothing was overwritten.", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"Error: the {what} could not be written: {exc}.{note}", err=True)
+    raise typer.Exit(code=8) from exc
 
 
 name_app = typer.Typer(help="Give your devices names.", no_args_is_help=True)

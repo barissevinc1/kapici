@@ -51,6 +51,8 @@ To get a push notification on your phone when a new device joins, run `kapici no
 
 To scan every 15 minutes without thinking about it, run `kapici schedule install` (with `sudo` on Linux) after your first scan. See [docs/scheduled-scans.md](docs/scheduled-scans.md).
 
+Save the inventory with `kapici backup`, go back with `kapici restore FILE`, and write the device list to a spreadsheet file with `kapici export devices.csv`. See [docs/backups.md](docs/backups.md).
+
 ## Planned features (v0.1)
 
 - ARP scan of the local subnet
@@ -58,7 +60,7 @@ To scan every 15 minutes without thinking about it, run `kapici schedule install
 - Notification via ntfy when a new device joins (available)
 - Scheduled scans on Windows and Linux (available)
 - Friendly names for known devices (available)
-- CSV/JSON export and backups
+- CSV/JSON export and backups (available)
 - English and Turkish user interface
 
 ## Development

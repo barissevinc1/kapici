@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from kapici import runlog
+from kapici import files, runlog
 from kapici.runlog import Result, State
 
 T0 = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
@@ -46,8 +46,8 @@ def test_state_file_held_for_a_moment(tmp_path: Path, monkeypatch: pytest.Monkey
             raise PermissionError("held by a virus scanner")
         real(source, target)
 
-    monkeypatch.setattr(runlog.os, "replace", held)
-    monkeypatch.setattr(runlog.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(files.os, "replace", held)
+    monkeypatch.setattr(files.time, "sleep", lambda seconds: None)
     runlog.save_state(tmp_path, State(failures=2))
     assert runlog.load_state(tmp_path).failures == 2
 

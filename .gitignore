@@ -27,6 +27,8 @@ kapici.toml
 *.sqlite3
 backups/
 exports/
+/*.csv
+/*.json
 *.pcap
 *.pcapng
 

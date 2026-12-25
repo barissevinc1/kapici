@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+
+from kapici import files
 
 STATE_FILE = "schedule-state.json"
 LOG_FILE = "schedule.log"
@@ -97,17 +98,6 @@ def _owner_only(path: str, flags: int) -> int:
     return os.open(path, flags, 0o600)
 
 
-def _replace(source: Path, target: Path) -> None:
-    """os.replace, waiting briefly while a virus scanner holds the file (Windows)."""
-    for _ in range(5):
-        try:
-            os.replace(source, target)
-            return
-        except PermissionError:
-            time.sleep(0.2)
-    os.replace(source, target)
-
-
 def save_state(folder: Path, state: State) -> None:
     """Write the state in one step, so a crash never leaves half a file."""
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -121,7 +111,7 @@ def save_state(folder: Path, state: State) -> None:
     temporary = folder / (STATE_FILE + ".tmp")
     with open(temporary, "w", encoding="utf-8", opener=_owner_only) as fh:
         json.dump(data, fh)
-    _replace(temporary, folder / STATE_FILE)
+    files.move(temporary, folder / STATE_FILE)
 
 
 def append_log(
