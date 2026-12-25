@@ -48,7 +48,7 @@ If you use a server that needs a token (a paid ntfy.sh plan with a reserved topi
 - **Environment variable `KAPICI_NTFY_TOKEN`.** Recommended on Windows, where Kapici cannot check who can read the config file.
 - **`token = "tk_..."` in the file.** On Linux, Kapici refuses to use a token from a file that other users can read; fix that with `chmod 600` on the file.
 
-Running your own ntfy server keeps the messages off third-party machines. It needs a computer or small cloud server that is always on. The main settings, from the [ntfy documentation](https://docs.ntfy.sh/config/):
+Running your own ntfy server keeps the messages off third-party machines. It needs a computer or small cloud server that is always on. It must run ntfy 2.4.0 (April 2023) or newer: older versions cannot show the Turkish titles that Kapici sends when it speaks Turkish. The main settings, from the [ntfy documentation](https://docs.ntfy.sh/config/):
 
 - `auth-default-access: "deny-all"`, so nobody can read or write without an account.
 - A user for Kapici that may only **write** to your topic, and an access token for it (`ntfy token add`).

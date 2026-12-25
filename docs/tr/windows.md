@@ -49,7 +49,7 @@ Envanter `%LOCALAPPDATA%\kapici\kapici.db` dosyasında saklanır. Bu klasör kul
 
 ## Ev ağı kilidini deneyin
 
-1. Evdeyken `.venv\Scripts\kapici scan` çalıştırın. `Home network saved: …, router …` satırı çıkmalı. Yazan modem adresinin sizin modeminiz olduğunu kontrol edin.
+1. Evdeyken `.venv\Scripts\kapici scan` çalıştırın. `Ev ağı kaydedildi: …, modem …` satırı çıkmalı. Yazan modem adresinin sizin modeminiz olduğunu kontrol edin.
 2. Yeniden çalıştırın: uyarı olmadan taramalı.
 3. `.venv\Scripts\kapici home` kayıtlı ev ağını gösterir.
 4. Bilgisayarı telefonunuzun hotspot'una bağlayıp yeniden tarayın. Kapıcı `Not on your home network` mesajıyla durmalı ve hiçbir cihaz listelememeli.

@@ -30,7 +30,7 @@ Envanterin yanında `schedule.log` adlı kısa bir günlük tutulur. İçinde sa
 
 ## Taramalar üst üste başarısız olursa
 
-Üst üste üç başarısız taramadan sonra Kapıcı tek bir bildirim gönderir: "Kapici has stopped scanning" (Kapıcı taramayı bıraktı). Yeni bir uyarı ancak taramalar düzelip yeniden bozulursa gelir. Bunun için bildirimlerin kurulu olması gerekir; kurulu değilse durumu yalnızca `kapici schedule status` gösterir.
+Üst üste üç başarısız taramadan sonra Kapıcı tek bir bildirim gönderir: "Kapıcı taramayı durdurdu". Yeni bir uyarı ancak taramalar düzelip yeniden bozulursa gelir. Bunun için bildirimlerin kurulu olması gerekir; kurulu değilse durumu yalnızca `kapici schedule status` gösterir.
 
 Sık görülen nedenler:
 

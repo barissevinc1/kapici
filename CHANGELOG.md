@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Added
+- Turkish interface: messages, help, questions and notifications. **On a Turkish system Kapici now speaks Turkish; `kapici language en` goes back to English.** `KAPICI_LANG` sets the language of a single run.
 - `kapici backup` saves the inventory, also while a scan is running. `kapici restore` checks a backup, saves the current inventory and goes back. Notification settings are not part of a backup.
 - `kapici export` writes the device list as CSV or JSON. Text that a spreadsheet would run as a formula is neutralised in CSV.
 - Device names: `kapici name set` and `kapici name remove`. Shown by `kapici scan` and `kapici devices`, and in notifications only with `detail = "full"`.
@@ -21,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Sightings older than 30 days are deleted.
 - `kapici scan`: ARP scan of the local network, with automatic network detection.
 - Safety boundary: only private (RFC 1918) IPv4 networks, at most /24 unless `--allow-large` (hard limit /16).
+- Output redirected to a file or another program on Windows uses the encoding of the console, so that PowerShell shows letters such as `ş` correctly.
 - Project skeleton: package layout, `kapici version` command, tests, CI.
 - Documentation in English and Turkish.
 - Dev container for GitHub Codespaces (Python 3.12, ruff, mypy, pytest).

@@ -53,6 +53,12 @@ To scan every 15 minutes without thinking about it, run `kapici schedule install
 
 Save the inventory with `kapici backup`, go back with `kapici restore FILE`, and write the device list to a spreadsheet file with `kapici export devices.csv`. See [docs/backups.md](docs/backups.md).
 
+### Language
+
+Kapici speaks English or Turkish, following the language of your system. To choose one yourself, run `kapici language en` or `kapici language tr`; `kapici language auto` follows the system again. The choice also applies to notifications and scheduled scans. On Linux, commands with `sudo` have their own setting: `sudo kapici language en`.
+
+For a single run, set the environment variable `KAPICI_LANG` to `en` or `tr`. A few messages come from the Typer library, Windows or SQLite and are not translated. The log of the scheduled scans is always in English.
+
 ## Planned features (v0.1)
 
 - ARP scan of the local subnet
@@ -61,7 +67,7 @@ Save the inventory with `kapici backup`, go back with `kapici restore FILE`, and
 - Scheduled scans on Windows and Linux (available)
 - Friendly names for known devices (available)
 - CSV/JSON export and backups (available)
-- English and Turkish user interface
+- English and Turkish user interface (available)
 
 ## Development
 
