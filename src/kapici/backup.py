@@ -83,6 +83,16 @@ def backups_folder(db: Path) -> Path:
     return db.parent / "backups"
 
 
+def make_folder(folder: Path) -> None:
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+    except FileExistsError as exc:
+        # Not passed on as it is: it would read as if the backup itself existed already.
+        raise NotADirectoryError(
+            t("a file with the name of the folder is in the way: {path}", path=folder)
+        ) from exc
+
+
 def default_name(now: datetime, label: str = "") -> str:
     return "-".join(part for part in ("kapici", label, f"{now:%Y-%m-%d-%H%M%S}") if part) + ".db"
 

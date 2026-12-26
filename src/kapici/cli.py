@@ -349,7 +349,7 @@ def _perform_scan(
                 err=True,
             )
 
-    elif (db or store.default_db_path()).exists():
+    elif _inventory_exists(db or store.default_db_path()):
         with _open_store(db) as conn:
             aliases = _names_for_display(conn)
 
@@ -448,7 +448,7 @@ def backup_command(
         try:
             if dest is None:
                 folder = backup.backups_folder(db or store.default_db_path())
-                folder.mkdir(mode=0o700, exist_ok=True)
+                backup.make_folder(folder)
                 path = backup.free_path(folder, now)
             else:
                 path = backup.free_path(dest, now) if dest.is_dir() else dest
@@ -516,7 +516,7 @@ def _restore(file: Path, path: Path, folder: Path, *, ask: bool, option: str) ->
     try:
         if present or damaged:
             backups = backup.backups_folder(path)
-            backups.mkdir(mode=0o700, exist_ok=True)
+            backup.make_folder(backups)
             kept = backup.free_path(backups, datetime.now().astimezone(), "before-restore")
         if kept is None:
             backup.put_in_place(saved, path)
@@ -894,7 +894,7 @@ def schedule_check() -> None:
         if not system.is_windows():
             command = "sudo kapici scan"
             path = store.default_db_path()
-            if path.exists():
+            if _inventory_exists(path):
                 with _open_store(path) as conn:
                     if store.list_devices(conn):
                         # In use, so root's inventory will not be copied over it.
@@ -1013,20 +1013,20 @@ def schedule_status() -> None:
     typer.echo(t("Failures in a row: {count}", count=state.failures))
     alerts, text = _alerts_text()
     typer.echo(text)
-    if alerts and store.default_db_path().exists():
-        waiting = 0
-        try:
+    waiting = 0
+    try:
+        if _inventory_exists(store.default_db_path()) and alerts:
             with _open_store(None) as conn:
                 waiting = len(store.pending_events(conn))
-        except (typer.Exit, sqlite3.Error):
-            healthy = False  # no scan can work either; _open_store has said why
-        if waiting:
-            typer.echo(
-                t(
-                    "{count} notification(s) waiting to be sent. Try `kapici notify test`.",
-                    count=waiting,
-                )
+    except (typer.Exit, sqlite3.Error):
+        healthy = False  # no scan can work either; the reason was printed
+    if waiting:
+        typer.echo(
+            t(
+                "{count} notification(s) waiting to be sent. Try `kapici notify test`.",
+                count=waiting,
             )
+        )
     typer.echo(t("Log: {path}", path=folder / runlog.LOG_FILE))
     if not healthy or state.failures >= runlog.ALERT_AFTER:
         raise typer.Exit(code=7)
@@ -1066,18 +1066,29 @@ def _remove_run_files(folder: Path) -> bool:
     return True
 
 
+def _inventory_exists(path: Path) -> bool:
+    """Whether there is an inventory at `path`; stop if that cannot be found out."""
+    try:
+        path.stat()  # unlike exists(), the same in every Python version
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as exc:
+        _cannot_open(path, exc)
+    return True
+
+
+def _cannot_open(path: Path, exc: Exception) -> NoReturn:
+    typer.echo(
+        t("Error: cannot open the inventory at {path}: {error}", path=path, error=exc), err=True
+    )
+    raise typer.Exit(code=4) from exc
+
+
 @contextmanager
 def _open_existing_store(db: Path | None) -> Iterator[sqlite3.Connection]:
     """Like _open_store, but never creates an inventory; later problems also end cleanly."""
     path = db or store.default_db_path()
-    try:
-        missing = not path.exists()
-    except OSError as exc:
-        typer.echo(
-            t("Error: cannot open the inventory at {path}: {error}", path=path, error=exc), err=True
-        )
-        raise typer.Exit(code=4) from exc
-    if missing:
+    if not _inventory_exists(path):
         typer.echo(t("Error: there is no inventory yet. Run `kapici scan` first."), err=True)
         raise typer.Exit(code=2)
     try:
@@ -1093,7 +1104,7 @@ def _open_existing_store(db: Path | None) -> Iterator[sqlite3.Connection]:
 def _read_home(db: Path | None, *, create: bool) -> store.Home | None:
     """The recorded home, if any. Without `create`, a missing database is not created."""
     path = db or store.default_db_path()
-    if not create and not path.exists():
+    if not create and not _inventory_exists(path):
         return None
     with _open_store(path) as conn:
         return store.get_home(conn)
@@ -1106,10 +1117,7 @@ def _open_store(db: Path | None) -> Iterator[sqlite3.Connection]:
     try:
         conn = store.open_db(path)
     except (OSError, sqlite3.Error, RuntimeError) as exc:
-        typer.echo(
-            t("Error: cannot open the inventory at {path}: {error}", path=path, error=exc), err=True
-        )
-        raise typer.Exit(code=4) from exc
+        _cannot_open(path, exc)
     try:
         yield conn
     finally:

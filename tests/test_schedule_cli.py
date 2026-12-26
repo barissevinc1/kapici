@@ -448,3 +448,23 @@ def test_status_survives_an_impossible_time(backend: Backend) -> None:
     result = call("status")
     assert result.exit_code == 0
     assert "Last run: never" in result.output
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX modes and no root"
+)
+def test_status_with_an_unreadable_folder_is_complete(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_home()
+    config.init_notify_config()
+    backend.install(15)
+    folder = store.default_db_path().parent
+    folder.chmod(0o000)
+    try:
+        result = call("status")
+    finally:
+        folder.chmod(0o700)
+    assert result.exit_code == 7
+    assert "cannot open the inventory" in result.output
+    assert "Log: " in result.output

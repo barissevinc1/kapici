@@ -179,6 +179,7 @@ TURKISH: dict[str, str] = {
     # backup.py
     "database is locked": "veritabanı kilitli",
     "The damaged inventory is now at {path}": "Bozuk envanter şu anda burada: {path}",
+    "a file with the name of the folder is in the way: {path}": "klasörle aynı adda bir dosya var: {path}",
     "the file is damaged": "dosya bozuk",
     "a table is missing": "bir tablo eksik",
     "records are missing": "kayıtlar eksik",
