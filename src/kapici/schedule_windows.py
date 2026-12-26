@@ -19,6 +19,7 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 from kapici.schedule import Job, ScheduleError
+from kapici.texts import t
 
 ARGUMENTS = "-P -m kapici scan --scheduled"
 _NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
@@ -77,7 +78,7 @@ def task_xml(program: str, user: str, minutes: int) -> str:
 def _user() -> str:
     domain, name = os.environ.get("USERDOMAIN"), os.environ.get("USERNAME")
     if not name:
-        raise ScheduleError("Windows did not report the current user name.")
+        raise ScheduleError(t("Windows did not report the current user name."))
     return f"{domain}\\{name}" if domain else name
 
 
@@ -91,7 +92,7 @@ def program() -> Path:
     if not path.exists():
         path = Path(sys.prefix) / "pythonw.exe"  # Kapici installed without a virtual environment
     if not path.exists():
-        raise ScheduleError(f"pythonw.exe was not found in {sys.prefix}.")
+        raise ScheduleError(t("pythonw.exe was not found in {prefix}.", prefix=sys.prefix))
     return path
 
 
@@ -118,7 +119,9 @@ def _run(args: list[str]) -> subprocess.CompletedProcess[bytes]:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise ScheduleError(f"Task Scheduler could not be called ({type(exc).__name__}).") from exc
+        raise ScheduleError(
+            t("Task Scheduler could not be called ({error}).", error=type(exc).__name__)
+        ) from exc
 
 
 def _message(result: subprocess.CompletedProcess[bytes]) -> str:
@@ -138,10 +141,14 @@ def install(minutes: int) -> None:
     finally:
         path.unlink(missing_ok=True)
     if created.returncode != 0:
-        raise ScheduleError(f"Windows refused to create the task. {_message(created)}")
+        raise ScheduleError(
+            t("Windows refused to create the task. {reason}", reason=_message(created))
+        )
     started = _run(["/Run", "/TN", task_name(user)])
     if started.returncode != 0:
-        raise ScheduleError(f"The task was created but did not start. {_message(started)}")
+        raise ScheduleError(
+            t("The task was created but did not start. {reason}", reason=_message(started))
+        )
 
 
 def _decode(output: bytes) -> str:
@@ -164,7 +171,9 @@ def _task() -> bytes | None:
     if result.returncode & 0xFFFFFFFF in _NOT_FOUND:
         return None
     if result.returncode != 0:
-        raise ScheduleError(f"Windows could not look up the task. {_message(result)}")
+        raise ScheduleError(
+            t("Windows could not look up the task. {reason}", reason=_message(result))
+        )
     return result.stdout
 
 
@@ -183,7 +192,7 @@ def query() -> Job | None:
         return Job(program=command, minutes=_minutes(interval))
     except (ET.ParseError, ValueError) as exc:
         raise ScheduleError(
-            "The Kapici task exists but could not be read. Run `kapici schedule install` again."
+            t("The Kapici task exists but could not be read. Run `kapici schedule install` again.")
         ) from exc
 
 
@@ -193,5 +202,7 @@ def remove() -> bool:
         return False
     result = _run(["/Delete", "/TN", name, "/F"])
     if result.returncode != 0:
-        raise ScheduleError(f"Windows refused to remove the task. {_message(result)}")
+        raise ScheduleError(
+            t("Windows refused to remove the task. {reason}", reason=_message(result))
+        )
     return True

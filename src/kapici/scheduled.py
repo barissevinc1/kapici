@@ -16,6 +16,7 @@ import typer
 
 from kapici import config, notify, runlog, store
 from kapici.runlog import Result
+from kapici.texts import t
 
 _EXIT_RESULTS = {
     2: Result.NO_ROUTER,
@@ -67,8 +68,8 @@ def run(perform: Callable[[], int]) -> int:
 
 def alert_message(result: Result) -> notify.Message:
     return notify.Message(
-        title="Kapici has stopped scanning",
-        body=f"{runlog.EXPLANATIONS[result]}\nRun `kapici schedule status`.",
+        title=t("Kapici has stopped scanning"),
+        body=t(runlog.EXPLANATIONS[result]) + "\n" + t("Run `kapici schedule status`."),
         tags="warning",
     )
 

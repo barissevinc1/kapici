@@ -15,6 +15,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from kapici import files
+from kapici.texts import mark
 
 STATE_FILE = "schedule-state.json"
 LOG_FILE = "schedule.log"
@@ -32,14 +33,17 @@ class Result(StrEnum):
     UNEXPECTED = "unexpected"
 
 
+# The log always holds the English text; the screen and the alert translate it.
 EXPLANATIONS: Mapping[Result, str] = {
-    Result.OK: "The scan completed.",
-    Result.AWAY: "Not on the home network, so nothing was scanned.",
-    Result.NO_ROUTER: "The router was not found or did not answer.",
-    Result.CANNOT_SEND: "Kapici is not able to send packets (Npcap missing, or no permission).",
-    Result.INVENTORY: "The inventory could not be opened or written.",
-    Result.NO_HOME: "No home network is recorded. Run a normal scan at home first.",
-    Result.UNEXPECTED: "The scan stopped with an unexpected error.",
+    Result.OK: mark("The scan completed."),
+    Result.AWAY: mark("Not on the home network, so nothing was scanned."),
+    Result.NO_ROUTER: mark("The router was not found or did not answer."),
+    Result.CANNOT_SEND: mark(
+        "Kapici is not able to send packets (Npcap missing, or no permission)."
+    ),
+    Result.INVENTORY: mark("The inventory could not be opened or written."),
+    Result.NO_HOME: mark("No home network is recorded. Run a normal scan at home first."),
+    Result.UNEXPECTED: mark("The scan stopped with an unexpected error."),
 }
 
 

@@ -1,11 +1,14 @@
 """Command line interface.
 
-User-facing strings are in English for now; Turkish translations are planned (see docs).
+Every text for the user goes through `t` (see texts.py). Typer builds the help when this module is
+imported, so the language is chosen here, before the first help text.
 """
 
 from __future__ import annotations
 
+import codecs
 import contextlib
+import ctypes
 import io
 import os
 import shlex
@@ -15,10 +18,13 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, NoReturn, TextIO
+from typing import Annotated, Any, NoReturn, TextIO
 
 import typer
+from typer import rich_utils
+from typer.core import TyperGroup
 
 from kapici import (
     __version__,
@@ -28,6 +34,7 @@ from kapici import (
     export,
     files,
     handover,
+    language,
     names,
     notify,
     runlog,
@@ -36,6 +43,7 @@ from kapici import (
     scheduled,
     store,
     system,
+    texts,
 )
 from kapici.network import (
     HomeIdentity,
@@ -45,19 +53,24 @@ from kapici.network import (
     check_home,
     validate_target,
 )
+from kapici.texts import mark, t
+
+texts.use(language.detect()[0])
 
 DbOption = Annotated[
     Path | None,
     typer.Option(
         "--db",
         help=(
-            "Inventory database. Default: ~/.local/share/kapici/kapici.db (Linux), "
-            "%LOCALAPPDATA%\\kapici\\kapici.db (Windows)."
+            t(
+                "Inventory database. Default: ~/.local/share/kapici/kapici.db (Linux), "
+                "%LOCALAPPDATA%\\kapici\\kapici.db (Windows)."
+            )
         ),
     ),
 ]
 
-EVENT_LABELS = {"new": "NEW", "back": "BACK", "ip_changed": "IP CHANGED"}
+EVENT_LABELS = {"new": mark("NEW"), "back": mark("BACK"), "ip_changed": mark("IP CHANGED")}
 
 
 def _local(moment: datetime) -> str:
@@ -69,14 +82,26 @@ def _fit(text: str, width: int) -> str:
 
 
 def _describe(vendor: str | None, hostname: str | None, random_mac: bool) -> str:
-    maker = "(random MAC)" if random_mac else (vendor or "")
+    maker = t("(random MAC)") if random_mac else (vendor or "")
     return " ".join(part for part in (_fit(maker, 24), hostname or "") if part)
 
 
-app = typer.Typer(
-    help="Kapici: keeps an inventory of the devices on your own home network.",
-    no_args_is_help=True,
-)
+def _console_code_page() -> int:
+    windll: Any = getattr(ctypes, "windll", None)
+    return int(windll.kernel32.GetConsoleOutputCP()) if windll else 0
+
+
+def _redirected_encoding() -> str | None:
+    """What a program that reads our output on Windows expects: the encoding of its console.
+
+    Python would use the ANSI code page, and PowerShell would then show `ş` as another letter.
+    """
+    if not system.is_windows() or {"PYTHONUTF8", "PYTHONIOENCODING"} & os.environ.keys():
+        return None
+    try:
+        return codecs.lookup(f"cp{_console_code_page()}").name
+    except LookupError:  # no console (0), or one that Python does not know
+        return None
 
 
 def make_output_safe(*streams: TextIO) -> None:
@@ -87,57 +112,116 @@ def make_output_safe(*streams: TextIO) -> None:
     """
     for stream in streams:
         if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(errors="replace")
+            encoding = None
+            if stream in (sys.__stdout__, sys.__stderr__) and not stream.isatty():
+                encoding = _redirected_encoding()
+            stream.reconfigure(encoding=encoding, errors="replace")
+
+
+class _Kapici(TyperGroup):
+    """Prepares the output before anything is printed, also for --help and usage errors."""
+
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        make_output_safe(sys.stdout, sys.stderr)
+        return super().main(*args, **kwargs)
+
+
+def _translate_typer() -> None:
+    """Translate the texts that Typer keeps as settings; it has none for the others."""
+    if texts.current() != "tr":
+        return
+    turkish = {
+        "ARGUMENTS_PANEL_TITLE": t("Arguments"),
+        "OPTIONS_PANEL_TITLE": t("Options"),
+        "COMMANDS_PANEL_TITLE": t("Commands"),
+        "ERRORS_PANEL_TITLE": t("Error"),
+        "ABORTED_TEXT": t("Aborted."),
+        "REQUIRED_LONG_STRING": t("[required]"),
+        "DEFAULT_STRING": t("[default: {value}]", value="{}"),
+        "RICH_HELP": t(
+            "Try [blue]'{command} {option}'[/] for help.",
+            command="{command_path}",
+            option="{help_option}",
+        ),
+    }
+    for name, text in turkish.items():
+        if hasattr(rich_utils, name):
+            setattr(rich_utils, name, text)
+
+
+_translate_typer()
+
+
+def _confirm(question: str, *, default: bool = False) -> bool:
+    """Ask a yes/no question. Only a clear yes is a yes; an unknown answer asks again."""
+    if texts.current() != "tr":
+        return typer.confirm(question, default=default)
+    while True:
+        answer = typer.prompt(
+            f"{question} {'[E/h]' if default else '[e/H]'}", default="", show_default=False
+        )
+        answer = answer.strip().lower()
+        if answer in ("e", "evet", "y", "yes"):
+            return True
+        if answer in ("h", "hayır", "hayir", "n", "no"):  # "HAYIR".lower() is "hayir"
+            return False
+        if not answer:
+            return default
+        typer.echo(t("Please answer e (yes) or h (no)."))
+
+
+app = typer.Typer(
+    cls=_Kapici,
+    help=t("Kapici: keeps an inventory of the devices on your own home network."),
+    no_args_is_help=True,
+)
 
 
 @app.callback()
 def main() -> None:
-    """Kapici: keeps an inventory of the devices on your own home network."""
-    make_output_safe(sys.stdout, sys.stderr)
+    """The help text is in `app` above."""
 
 
-@app.command()
+@app.command(help=t("Print the version number."))
 def version() -> None:
-    """Print the version number."""
     typer.echo(f"kapici {__version__}")
 
 
-@app.command()
+@app.command(help=t("Scan your own local network with ARP and list the devices found."))
 def scan(
     network: Annotated[
         str | None,
-        typer.Option("--network", "-n", help="Network to scan, e.g. 192.168.1.0/24."),
+        typer.Option("--network", "-n", help=t("Network to scan, e.g. 192.168.1.0/24.")),
     ] = None,
     interface: Annotated[
-        str | None, typer.Option("--interface", "-i", help="Network interface to use.")
+        str | None, typer.Option("--interface", "-i", help=t("Network interface to use."))
     ] = None,
     timeout: Annotated[
-        float, typer.Option(min=0.5, max=30, help="Seconds to wait for replies.")
+        float, typer.Option(min=0.5, max=30, help=t("Seconds to wait for replies."))
     ] = scanner.DEFAULT_TIMEOUT,
     allow_large: Annotated[
-        bool, typer.Option("--allow-large", help="Allow networks up to /16.")
+        bool, typer.Option("--allow-large", help=t("Allow networks up to /16."))
     ] = False,
     db: DbOption = None,
     save: Annotated[
-        bool, typer.Option("--save/--no-save", help="Record the scan in the inventory.")
+        bool, typer.Option("--save/--no-save", help=t("Record the scan in the inventory."))
     ] = True,
     resolve: Annotated[
         bool,
         typer.Option(
             "--resolve/--no-resolve",
-            help="Look up hostnames with reverse DNS (asks your usual DNS server).",
+            help=t("Look up hostnames with reverse DNS (asks your usual DNS server)."),
         ),
     ] = True,
     send_notifications: Annotated[
         bool,
         typer.Option(
             "--notify/--no-notify",
-            help="Send a notification for new events, if notifications are set up.",
+            help=t("Send a notification for new events, if notifications are set up."),
         ),
     ] = True,
     scheduled_run: Annotated[bool, typer.Option("--scheduled", hidden=True)] = False,
 ) -> None:
-    """Scan your own local network with ARP and list the devices found."""
     if not scheduled_run:
         _perform_scan(
             network, interface, timeout, allow_large, db, save, resolve, send_notifications
@@ -145,8 +229,10 @@ def scan(
         return
     if network is not None or interface is not None or db is not None or not save:
         typer.echo(
-            "Error: --scheduled always scans the recorded home network; it cannot be combined "
-            "with --network, --interface, --db or --no-save.",
+            t(
+                "Error: --scheduled always scans the recorded home network; it cannot be combined "
+                "with --network, --interface, --db or --no-save."
+            ),
             err=True,
         )
         raise typer.Exit(code=2)
@@ -189,22 +275,26 @@ def _perform_scan(
             interface = interface or detected_iface
         target = validate_target(network, allow_large=allow_large)
     except (UnsafeTargetError, NetworkDetectionError) as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
         raise typer.Exit(code=2) from exc
 
     try:
         gateway = scanner.probe_gateway(timeout=timeout)
     except NetworkDetectionError as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
         raise typer.Exit(code=2) from exc
     except scanner.ScanPermissionError as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
         raise typer.Exit(code=3) from exc
     if interface is not None and not scanner.same_interface(interface, gateway.iface):
         # The router was checked on gateway.iface; another interface may be another network.
         typer.echo(
-            f"Error: the home check ran on {gateway.iface}, so Kapici will not scan on "
-            f"{interface}. Leave out --interface, or use {gateway.iface}.",
+            t(
+                "Error: the home check ran on {iface}, so Kapici will not scan on "
+                "{interface}. Leave out --interface, or use {iface}.",
+                iface=gateway.iface,
+                interface=interface,
+            ),
             err=True,
         )
         raise typer.Exit(code=5)
@@ -219,12 +309,12 @@ def _perform_scan(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=5) from exc
 
-    typer.echo(f"Scanning {target} ...", err=True)
+    typer.echo(t("Scanning {target} ...", target=target), err=True)
     try:
         # Always the interface the router was checked on: Scapy's own default can be another one.
         devices = scanner.arp_scan(target, iface=interface or gateway.iface, timeout=timeout)
     except scanner.ScanPermissionError as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
         raise typer.Exit(code=3) from exc
 
     info = enrich.enrich(devices, resolve=resolve)
@@ -236,8 +326,13 @@ def _perform_scan(
             if home is None:
                 store.set_home(conn, here)
                 typer.echo(
-                    f"Home network saved: {target}, router {gateway.ip} ({gateway.mac}).\n"
-                    "Kapici will only scan this network from now on.",
+                    t(
+                        "Home network saved: {target}, router {ip} ({mac}).\n"
+                        "Kapici will only scan this network from now on.",
+                        target=target,
+                        ip=gateway.ip,
+                        mac=gateway.mac,
+                    ),
                     err=True,
                 )
             if send_notifications:
@@ -247,8 +342,10 @@ def _perform_scan(
             status.setdefault(event.mac, EVENT_LABELS[event.type])
         if result.baseline:
             typer.echo(
-                "First scan: these devices are saved as your starting inventory; "
-                "no alerts are raised for them.",
+                t(
+                    "First scan: these devices are saved as your starting inventory; "
+                    "no alerts are raised for them."
+                ),
                 err=True,
             )
 
@@ -256,32 +353,34 @@ def _perform_scan(
         with _open_store(db) as conn:
             aliases = _names_for_display(conn)
 
-    typer.echo(f"{'IP':<16} {'MAC':<18} {'STATUS':<11} DEVICE")
+    typer.echo(f"{'IP':<16} {'MAC':<18} {t('STATUS'):<11} {t('DEVICE')}")
     for device in devices:
         details = info[device.mac]
         described = _describe(details.vendor, details.hostname, details.random_mac)
         about = f"{aliases.get(device.mac, '')} {described}".strip()
-        line = f"{device.ip!s:<16} {device.mac:<18} {status.get(device.mac, ''):<11} {about}"
+        label = t(status[device.mac]) if device.mac in status else ""
+        line = f"{device.ip!s:<16} {device.mac:<18} {label:<11} {about}"
         typer.echo(line.rstrip())
-    typer.echo(f"{len(devices)} device(s) found.", err=True)
+    typer.echo(t("{count} device(s) found.", count=len(devices)), err=True)
     return len(devices)
 
 
-@app.command()
+@app.command(help=t("List every device in the inventory, most recently seen first."))
 def devices(db: DbOption = None) -> None:
-    """List every device in the inventory, most recently seen first."""
     with _open_store(db) as conn:
         known = store.list_devices(conn)
     if not known:
-        typer.echo("The inventory is empty. Run `kapici scan` first.", err=True)
+        typer.echo(t("The inventory is empty. Run `kapici scan` first."), err=True)
         return
-    typer.echo(f"{'MAC':<18} {'LAST IP':<16} {'FIRST SEEN':<17} {'LAST SEEN':<17} DEVICE")
+    typer.echo(
+        f"{'MAC':<18} {t('LAST IP'):<16} {t('FIRST SEEN'):<17} {t('LAST SEEN'):<17} {t('DEVICE')}"
+    )
     for d in known:
         about = " ".join(
             part
             for part in (
                 d.alias or "",
-                "(trusted)" if d.trusted else "",
+                t("(trusted)") if d.trusted else "",
                 _describe(d.vendor, d.hostname, d.random_mac),
             )
             if part
@@ -297,7 +396,7 @@ def _names_for_display(conn: sqlite3.Connection) -> dict[str, str]:
     try:
         return store.get_aliases(conn)
     except sqlite3.Error as exc:
-        typer.echo(f"Warning: could not read the device names: {exc}", err=True)
+        typer.echo(t("Warning: could not read the device names: {error}", error=exc), err=True)
         return {}
 
 
@@ -309,35 +408,40 @@ def _notify_after_scan(conn: sqlite3.Connection) -> None:
             return
         sent = notify.notify_pending(conn, cfg)
     except (config.ConfigError, notify.NotifyError) as exc:
-        typer.echo(f"Warning: notification not sent: {exc}", err=True)
+        typer.echo(t("Warning: notification not sent: {error}", error=exc), err=True)
         return
     except sqlite3.Error as exc:
-        typer.echo(f"Warning: could not read or update waiting notifications: {exc}", err=True)
+        typer.echo(
+            t("Warning: could not read or update waiting notifications: {error}", error=exc),
+            err=True,
+        )
         return
     if sent:
-        typer.echo(f"Notification sent ({sent} device(s)).", err=True)
+        typer.echo(t("Notification sent ({count} device(s)).", count=sent), err=True)
 
 
-@app.command("backup")
+@app.command("backup", help=t("Save a copy of the inventory. Safe while a scan is running."))
 def backup_command(
     dest: Annotated[
         Path | None,
         typer.Argument(
             metavar="DEST",
-            help="A folder or a new file. Default: the backups folder next to the inventory.",
+            help=t("A folder or a new file. Default: the backups folder next to the inventory."),
         ),
     ] = None,
     db: DbOption = None,
 ) -> None:
-    """Save a copy of the inventory. Safe while a scan is running."""
     now = datetime.now().astimezone()
     with _open_existing_store(db) as conn:
         try:
             count = backup.check_open(conn).devices
         except backup.DamagedError as exc:
             typer.echo(
-                f"Error: the inventory is damaged ({exc}), so no backup was made. "
-                "Go back to an earlier one with `kapici restore`.",
+                t(
+                    "Error: the inventory is damaged ({error}), so no backup was made. "
+                    "Go back to an earlier one with `kapici restore`.",
+                    error=exc,
+                ),
                 err=True,
             )
             raise typer.Exit(code=4) from exc
@@ -351,18 +455,21 @@ def backup_command(
             path = path.absolute()
             backup.create(conn, path)
         except OSError as exc:
-            _file_not_written(exc, "backup")
-    typer.echo(f"Backup written to {path} ({count} device(s)).")
-    typer.echo("It holds personal data. Notification settings are not included.")
+            _file_not_written(exc, t("Error: the backup could not be written: {error}.", error=exc))
+    typer.echo(t("Backup written to {path} ({count} device(s)).", path=path, count=count))
+    typer.echo(t("It holds personal data. Notification settings are not included."))
 
 
-@app.command("restore")
+@app.command("restore", help=t("Go back to a backup. The current inventory is saved first."))
 def restore_command(
-    file: Annotated[Path, typer.Argument(metavar="FILE", help="A file made by `kapici backup`.")],
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation.")] = False,
+    file: Annotated[
+        Path, typer.Argument(metavar="FILE", help=t("A file made by `kapici backup`."))
+    ],
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help=t("Do not ask for confirmation."))
+    ] = False,
     db: DbOption = None,
 ) -> None:
-    """Go back to a backup. The current inventory is saved first."""
     path = (db or store.default_db_path()).absolute()
     folder = Path(tempfile.mkdtemp(prefix="kapici-"))
     try:
@@ -373,8 +480,11 @@ def restore_command(
             folder.rmdir()
         except OSError:
             typer.echo(
-                f"Warning: a temporary copy could not be deleted. Delete {folder} yourself; "
-                "it holds personal data.",
+                t(
+                    "Warning: a temporary copy could not be deleted. Delete {folder} yourself; "
+                    "it holds personal data.",
+                    folder=folder,
+                ),
                 err=True,
             )
 
@@ -383,7 +493,7 @@ def _restore(file: Path, path: Path, folder: Path, *, ask: bool, option: str) ->
     try:
         saved, summary = backup.checked_copy(file, folder)
     except backup.RefusedError as exc:
-        typer.echo(f"Error: {exc} Nothing was changed.", err=True)
+        typer.echo(t("Error: {error} Nothing was changed.", error=exc), err=True)
         raise typer.Exit(code=2) from exc
 
     present: backup.Summary | None = None
@@ -391,15 +501,15 @@ def _restore(file: Path, path: Path, folder: Path, *, ask: bool, option: str) ->
     try:
         if path.exists():
             present = backup.check_current(path)
-            typer.echo(f"Current inventory: {_summary_text(present)}")
+            typer.echo(t("Current inventory: {summary}", summary=_summary_text(present)))
     except backup.DamagedError as exc:
         damaged = True
-        typer.echo(f"Current inventory: damaged ({exc}); it will be kept as a file.")
+        typer.echo(t("Current inventory: damaged ({error}); it will be kept as a file.", error=exc))
     except (OSError, sqlite3.Error, RuntimeError) as exc:
         _nothing_restored(path, exc)
-    typer.echo(f"Backup:            {_summary_text(summary)}")
-    if ask and not typer.confirm("Replace the current inventory with the backup?"):
-        typer.echo("Nothing changed.")
+    typer.echo(t("Backup:            {summary}", summary=_summary_text(summary)))
+    if ask and not _confirm(t("Replace the current inventory with the backup?")):
+        typer.echo(t("Nothing changed."))
         return
 
     kept: Path | None = None
@@ -416,64 +526,86 @@ def _restore(file: Path, path: Path, folder: Path, *, ask: bool, option: str) ->
             with closing(store.open_db(path)) as conn:
                 backup.replace_contents(conn, saved, kept)
     except backup.StrandedError as exc:
-        typer.echo(f"Error: the restore failed. {exc}. Move it back to {path}.", err=True)
+        typer.echo(
+            t("Error: the restore failed. {error}. Move it back to {path}.", error=exc, path=path),
+            err=True,
+        )
         raise typer.Exit(code=8) from exc
     except OSError as exc:
-        what = "copy of the current inventory" if kept else "inventory"
-        _file_not_written(exc, what, " Nothing was changed.")
+        text = (
+            mark(
+                "Error: the copy of the current inventory could not be written: {error}. "
+                "Nothing was changed."
+            )
+            if kept
+            else mark("Error: the inventory could not be written: {error}. Nothing was changed.")
+        )
+        _file_not_written(exc, t(text, error=exc))
     except (sqlite3.Error, RuntimeError) as exc:
         _nothing_restored(path, exc)
 
-    typer.echo(f"Restored {summary.devices} device(s) from {file}.")
+    typer.echo(t("Restored {count} device(s) from {file}.", count=summary.devices, file=file))
     if damaged:
-        typer.echo(f"The damaged inventory was kept as {kept}.")
+        typer.echo(t("The damaged inventory was kept as {path}.", path=kept))
     elif kept:
-        typer.echo(f'To undo: kapici restore "{kept}"{option}')
-    typer.echo("Devices first seen after the backup was made will show up as NEW again.")
+        typer.echo(t('To undo: kapici restore "{path}"{option}', path=kept, option=option))
+    typer.echo(t("Devices first seen after the backup was made will show up as NEW again."))
 
 
 def _nothing_restored(path: Path, exc: Exception) -> NoReturn:
-    typer.echo(f"Error: cannot use the inventory at {path}: {exc}. Nothing was changed.", err=True)
+    typer.echo(
+        t(
+            "Error: cannot use the inventory at {path}: {error}. Nothing was changed.",
+            path=path,
+            error=exc,
+        ),
+        err=True,
+    )
     raise typer.Exit(code=4) from exc
 
 
 def _summary_text(s: backup.Summary) -> str:
-    scan_time = _local(s.last_scan) if s.last_scan else "never"
-    return f"{s.devices} device(s), last scan {scan_time}, home network {s.home or 'not recorded'}"
+    return t(
+        "{count} device(s), last scan {time}, home network {network}",
+        count=s.devices,
+        time=_local(s.last_scan) if s.last_scan else t("never"),
+        network=s.home or t("not recorded"),
+    )
 
 
-@app.command("export")
+@app.command("export", help=t("Write the device list to a CSV or JSON file."))
 def export_command(
     file: Annotated[
-        Path, typer.Argument(metavar="FILE", help="The file to write, ending in .csv or .json.")
+        Path, typer.Argument(metavar="FILE", help=t("The file to write, ending in .csv or .json."))
     ],
     separator: Annotated[
         str | None,
-        typer.Option(help="For CSV: ',' (default), ';' (Excel in Turkish, for example) or 'tab'."),
+        typer.Option(
+            help=t("For CSV: ',' (default), ';' (Excel in Turkish, for example) or 'tab'.")
+        ),
     ] = None,
     yes: Annotated[
-        bool, typer.Option("--yes", "-y", help="Overwrite an existing file without asking.")
+        bool, typer.Option("--yes", "-y", help=t("Overwrite an existing file without asking."))
     ] = False,
     db: DbOption = None,
 ) -> None:
-    """Write the device list to a CSV or JSON file."""
     kind = file.suffix.lower()
     sign = export.SEPARATORS.get(separator or ",")
     problem = None
     if kind not in (".csv", ".json"):
-        problem = "the file name must end in .csv or .json."
+        problem = t("the file name must end in .csv or .json.")
     elif separator is not None and kind == ".json":
-        problem = "--separator is only for CSV."
+        problem = t("--separator is only for CSV.")
     elif sign is None:
-        problem = "--separator must be ',', ';' or 'tab'."
+        problem = t("--separator must be ',', ';' or 'tab'.")
     if problem or sign is None:
-        typer.echo(f"Error: {problem}", err=True)
+        typer.echo(t("Error: {problem}", problem=problem), err=True)
         raise typer.Exit(code=2)
 
     path = file.absolute()
     overwrite = os.path.lexists(path)
-    if overwrite and not yes and not typer.confirm(f"{path} exists. Overwrite it?"):
-        typer.echo("Nothing changed.")
+    if overwrite and not yes and not _confirm(t("{path} exists. Overwrite it?", path=path)):
+        typer.echo(t("Nothing changed."))
         return
     with _open_existing_store(db) as conn:
         known = store.list_devices(conn)
@@ -489,64 +621,74 @@ def export_command(
     try:
         (files.replace if overwrite else files.write_new)(path, fill)
     except OSError as exc:
-        _file_not_written(exc, "export")
-    typer.echo(f"{len(known)} device(s) written to {path}.")
-    typer.echo("The file holds personal data: hide MAC addresses and names before you share it.")
+        _file_not_written(exc, t("Error: the export could not be written: {error}.", error=exc))
+    typer.echo(t("{count} device(s) written to {path}.", count=len(known), path=path))
+    typer.echo(t("The file holds personal data: hide MAC addresses and names before you share it."))
 
 
-def _file_not_written(exc: OSError, what: str, note: str = "") -> NoReturn:
+def _file_not_written(exc: OSError, message: str) -> NoReturn:
+    """End with `message`, or say that the file already exists when that is the problem."""
     if isinstance(exc, FileExistsError):
-        typer.echo(f"Error: {exc.filename} already exists; nothing was overwritten.", err=True)
+        typer.echo(
+            t("Error: {path} already exists; nothing was overwritten.", path=exc.filename),
+            err=True,
+        )
         raise typer.Exit(code=2) from exc
-    typer.echo(f"Error: the {what} could not be written: {exc}.{note}", err=True)
+    typer.echo(message, err=True)
     raise typer.Exit(code=8) from exc
 
 
-name_app = typer.Typer(help="Give your devices names.", no_args_is_help=True)
+name_app = typer.Typer(help=t("Give your devices names."), no_args_is_help=True)
 app.add_typer(name_app, name="name")
 
 DeviceArgument = Annotated[
-    str, typer.Argument(metavar="DEVICE", help="IP address, MAC address or current name.")
+    str, typer.Argument(metavar="DEVICE", help=t("IP address, MAC address or current name."))
 ]
 
 
-@name_app.command("set")
+@name_app.command("set", help=t("Name a device, or change its name."))
 def name_set(
     device: DeviceArgument,
     name: Annotated[
-        str, typer.Argument(metavar="NAME", help=f"Up to {names.MAX_LENGTH} characters.")
+        str,
+        typer.Argument(metavar="NAME", help=t("Up to {count} characters.", count=names.MAX_LENGTH)),
     ],
     db: DbOption = None,
 ) -> None:
-    """Name a device, or change its name."""
     try:
         new = names.clean_name(name)
     except names.UnusableNameError as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
         raise typer.Exit(code=2) from exc
     with _open_existing_store(db) as conn:
         found = _pick_device(conn, device)
         store.set_alias(conn, found.mac, new)
-    typer.echo(f"Named: {new}")
+    typer.echo(t("Named: {name}", name=new))
     typer.echo(_device_line(found))
     if found.alias and found.alias != new:
-        typer.echo(f"Previous name: {found.alias}")
+        typer.echo(t("Previous name: {name}", name=found.alias))
 
 
-@name_app.command("remove")
+@name_app.command(
+    "remove", help=t("Remove the name of a device. The device stays in the inventory.")
+)
 def name_remove(device: DeviceArgument, db: DbOption = None) -> None:
-    """Remove the name of a device. The device stays in the inventory."""
     with _open_existing_store(db) as conn:
         found = _pick_device(conn, device)
         if found.alias:
             store.set_alias(conn, found.mac, None)
-    typer.echo(f"Name removed: {found.alias}" if found.alias else "This device has no name.")
+    typer.echo(
+        t("Name removed: {name}", name=found.alias)
+        if found.alias
+        else t("This device has no name.")
+    )
     typer.echo(_device_line(found))
 
 
 def _device_line(d: store.InventoryDevice) -> str:
     about = _describe(d.vendor, d.hostname, d.random_mac)
-    return f"  {d.mac}  {d.last_ip:<15}  last seen {_local(d.last_seen)}  {about}".rstrip()
+    seen = t("last seen {time}", time=_local(d.last_seen))
+    return f"  {d.mac}  {d.last_ip:<15}  {seen}  {about}".rstrip()
 
 
 def _pick_device(conn: sqlite3.Connection, wanted: str) -> store.InventoryDevice:
@@ -555,65 +697,67 @@ def _pick_device(conn: sqlite3.Connection, wanted: str) -> store.InventoryDevice
     if len(found) == 1:
         return found[0]
     if found:
-        typer.echo("Error: several devices match, so nothing was changed:", err=True)
+        typer.echo(t("Error: several devices match, so nothing was changed:"), err=True)
         for d in found:
             typer.echo(_device_line(d), err=True)
-        typer.echo("Use the MAC address of the one you mean.", err=True)
+        typer.echo(t("Use the MAC address of the one you mean."), err=True)
     else:
         typer.echo(
-            "Error: no known device matches. `kapici devices` lists them all.",
+            t("Error: no known device matches. `kapici devices` lists them all."),
             err=True,
         )
     raise typer.Exit(code=2)
 
 
-notify_app = typer.Typer(help="Set up and test push notifications (ntfy).")
+notify_app = typer.Typer(help=t("Set up and test push notifications (ntfy)."))
 app.add_typer(notify_app, name="notify")
 
 
-@notify_app.command("init")
+@notify_app.command(
+    "init", help=t("Create the notification settings with a new random topic on ntfy.sh.")
+)
 def notify_init() -> None:
-    """Create the notification settings with a new random topic on ntfy.sh."""
     path = config.default_config_path()
     try:
         cfg = config.init_notify_config(path)
     except config.ConfigError as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
         raise typer.Exit(code=6) from exc
-    typer.echo(f"Notification settings written to {path}")
-    typer.echo(f"Server: {cfg.server}")
-    typer.echo(f"Topic:  {cfg.topic}")
+    typer.echo(t("Notification settings written to {path}", path=path))
+    typer.echo(t("Server: {server}", server=cfg.server))
+    typer.echo(t("Topic:  {topic}", topic=cfg.topic))
     typer.echo(
-        "In the ntfy phone app, add a subscription with this server and topic.\n"
-        "Keep the topic private: on a public server anyone who knows it can read your "
-        "notifications.\nThen run `kapici notify test`."
+        t(
+            "In the ntfy phone app, add a subscription with this server and topic.\n"
+            "Keep the topic private: on a public server anyone who knows it can read your "
+            "notifications.\nThen run `kapici notify test`."
+        )
     )
 
 
-@notify_app.command("test")
+@notify_app.command("test", help=t("Send one test notification with the current settings."))
 def notify_test() -> None:
-    """Send one test notification with the current settings."""
     try:
         cfg = config.load_notify_config()
     except config.ConfigError as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
         raise typer.Exit(code=6) from exc
     if cfg is None:
-        typer.echo("Error: notifications are not set up. Run `kapici notify init`.", err=True)
+        typer.echo(t("Error: notifications are not set up. Run `kapici notify init`."), err=True)
         raise typer.Exit(code=6)
     message = notify.Message(
-        "Kapici test", "If you can read this, Kapici notifications work.", "white_check_mark"
+        t("Kapici test"), t("If you can read this, Kapici notifications work."), "white_check_mark"
     )
     try:
         notify.send(cfg, message)
     except notify.NotifyError as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
         raise typer.Exit(code=6) from exc
-    typer.echo(f"Test notification sent to {cfg.server}/{cfg.topic}.")
+    typer.echo(t("Test notification sent to {server}/{topic}.", server=cfg.server, topic=cfg.topic))
 
 
 home_app = typer.Typer(
-    help="Show or forget the home network Kapici is locked to.",
+    help=t("Show or forget the home network Kapici is locked to."),
     invoke_without_command=True,
 )
 app.add_typer(home_app, name="home")
@@ -621,37 +765,93 @@ app.add_typer(home_app, name="home")
 
 @home_app.callback()
 def home_show(ctx: typer.Context, db: DbOption = None) -> None:
-    """Show the recorded home network."""
+    """Show the recorded home network. The help text is in `home_app` above."""
     if ctx.invoked_subcommand is not None:
         return
     home = _read_home(db, create=False)
     if home is None:
-        typer.echo("No home network is recorded. The next saved scan records it.", err=True)
+        typer.echo(t("No home network is recorded. The next saved scan records it."), err=True)
         return
     i = home.identity
-    typer.echo(f"Home network: {i.network}, router {i.gateway_ip} ({i.gateway_mac}).")
-    typer.echo(f"Recorded: {_local(home.recorded_at)}")
+    typer.echo(
+        t(
+            "Home network: {network}, router {ip} ({mac}).",
+            network=i.network,
+            ip=i.gateway_ip,
+            mac=i.gateway_mac,
+        )
+    )
+    typer.echo(t("Recorded: {time}", time=_local(home.recorded_at)))
 
 
-@home_app.command("forget")
+@home_app.command(
+    "forget",
+    help=t("Forget the home network; the next saved scan records it again. Devices are kept."),
+)
 def home_forget(
     db: DbOption = None,
-    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask for confirmation.")] = False,
+    yes: Annotated[
+        bool, typer.Option("--yes", "-y", help=t("Do not ask for confirmation."))
+    ] = False,
 ) -> None:
-    """Forget the home network; the next saved scan records it again. Devices are kept."""
     if _read_home(db, create=False) is None:
-        typer.echo("No home network is recorded.")
+        typer.echo(t("No home network is recorded."))
         return
-    if not yes and not typer.confirm("Forget the home network?"):
-        typer.echo("Nothing changed.")
+    if not yes and not _confirm(t("Forget the home network?")):
+        typer.echo(t("Nothing changed."))
         return
     with _open_store(db) as conn:
         store.forget_home(conn)
-    typer.echo("Home network forgotten. The next saved scan records it again.")
+    typer.echo(t("Home network forgotten. The next saved scan records it again."))
+
+
+class LanguageChoice(StrEnum):
+    TR = "tr"
+    EN = "en"
+    AUTO = "auto"
+
+
+# Each of these is only ever shown in the language it names.
+LANGUAGE_TEXTS: dict[language.Source, str] = {
+    "env": mark("Language: English (from KAPICI_LANG)."),
+    "config": mark("Language: English (chosen with `kapici language`)."),
+    "system": mark("Language: English (from the system)."),
+}
+
+
+@app.command("language", help=t("Show or choose the language of Kapici."))
+def language_command(
+    choice: Annotated[
+        LanguageChoice | None,
+        typer.Argument(help=t("Turkish, English, or the language of the system.")),
+    ] = None,
+) -> None:
+    if choice is None:
+        _, source = language.detect()
+        typer.echo(t(LANGUAGE_TEXTS[source]))
+        return
+    path = config.default_config_path()
+    try:
+        config.set_language(None if choice is LanguageChoice.AUTO else choice.value)
+    except config.ConfigError as exc:
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
+        raise typer.Exit(code=2) from exc
+    except OSError as exc:
+        typer.echo(t("Error: cannot write {path}: {error}", path=path, error=exc), err=True)
+        raise typer.Exit(code=8) from exc
+
+    if choice is LanguageChoice.AUTO:
+        texts.use(language.from_system(os.environ))
+        typer.echo(t(LANGUAGE_TEXTS["system"]))
+    else:
+        texts.use("tr" if choice is LanguageChoice.TR else "en")
+        typer.echo(t(LANGUAGE_TEXTS["config"]))
+    if language.from_env(os.environ):
+        typer.echo(t("The environment variable KAPICI_LANG is set and wins until you remove it."))
 
 
 schedule_app = typer.Typer(
-    help="Scan automatically while this computer is on.", no_args_is_help=True
+    help=t("Scan automatically while this computer is on."), no_args_is_help=True
 )
 app.add_typer(schedule_app, name="schedule")
 
@@ -661,15 +861,14 @@ def _schedule_errors() -> Iterator[None]:
     try:
         yield
     except schedule.ScheduleError as exc:
-        typer.echo(f"Error: {exc}", err=True)
+        typer.echo(t("Error: {problem}", problem=exc), err=True)
         raise typer.Exit(code=7) from exc
 
 
-@schedule_app.command("install")
+@schedule_app.command("install", help=t("Set up scheduled scans, or change how often they run."))
 def schedule_install(
-    every: Annotated[int, typer.Option(min=5, max=1440, help="Minutes between scans.")] = 15,
+    every: Annotated[int, typer.Option(min=5, max=1440, help=t("Minutes between scans."))] = 15,
 ) -> None:
-    """Set up scheduled scans, or change how often they run."""
     with _schedule_errors():
         backend = schedule.backend()
         if system.is_windows():
@@ -678,8 +877,11 @@ def schedule_install(
             _prepare_linux_account()
         backend.install(every)
     typer.echo(
-        f"Scheduled scans are set up: every {every} minutes. The first one starts now.\n"
-        "See how they are doing with `kapici schedule status`."
+        t(
+            "Scheduled scans are set up: every {minutes} minutes. The first one starts now.\n"
+            "See how they are doing with `kapici schedule status`.",
+            minutes=every,
+        )
     )
 
 
@@ -698,12 +900,15 @@ def schedule_check() -> None:
                         # In use, so root's inventory will not be copied over it.
                         command += f" --db {shlex.quote(str(path))}"
         typer.echo(
-            "Error: no home network is recorded, and a scheduled scan never records one. "
-            f"Run `{command}` at home first.",
+            t(
+                "Error: no home network is recorded, and a scheduled scan never records one. "
+                "Run `{command}` at home first.",
+                command=command,
+            ),
             err=True,
         )
         raise typer.Exit(code=7)
-    typer.echo(f"Home network: {home.identity.network}")
+    typer.echo(t("Home network: {network}", network=home.identity.network))
     typer.echo(_alerts_text()[1])
 
 
@@ -713,15 +918,20 @@ def _prepare_linux_account() -> None:
 
     user = schedule_linux.target_user()
     root_home = Path("~root").expanduser()
-    if handover.needed(root_home, user) and typer.confirm(
-        f"Scheduled scans run as {user.pw_name}, but the inventory belongs to root. "
-        f"Copy it and the notification settings to {user.pw_name}? Root's copy stays.",
+    if handover.needed(root_home, user) and _confirm(
+        t(
+            "Scheduled scans run as {user}, but the inventory belongs to root. "
+            "Copy it and the notification settings to {user}? Root's copy stays.",
+            user=user.pw_name,
+        ),
         default=True,
     ):
         handover.copy_to_user(root_home, user)
     checked = schedule_linux.run_as(user, ["schedule", "check"])
     if checked.returncode not in (0, 4, 7):
-        raise schedule.ScheduleError(f"{user.pw_name} cannot run Kapici from {sys.prefix}.")
+        raise schedule.ScheduleError(
+            t("{user} cannot run Kapici from {prefix}.", user=user.pw_name, prefix=sys.prefix)
+        )
     typer.echo(checked.stdout.decode("utf-8", "replace"), nl=False)
     if checked.returncode != 0:
         typer.echo(checked.stderr.decode("utf-8", "replace"), nl=False, err=True)
@@ -733,48 +943,59 @@ def _alerts_text() -> tuple[bool, str]:
     try:
         settings = config.load_notify_config()
     except config.ConfigError as exc:
-        return False, f"Alerts: off, because the config cannot be used: {exc}"
+        return False, t("Alerts: off, because the config cannot be used: {error}", error=exc)
     if settings is None:
-        return False, "Alerts: off. Set up notifications with `kapici notify init`."
-    return True, f"Alerts: on, through {settings.server}"
+        return False, t("Alerts: off. Set up notifications with `kapici notify init`.")
+    return True, t("Alerts: on, through {server}", server=settings.server)
 
 
-@schedule_app.command("status")
+@schedule_app.command("status", help=t("Show whether scheduled scans are set up and working."))
 def schedule_status() -> None:
-    """Show whether scheduled scans are set up and working."""
     with _schedule_errors():
         backend = schedule.backend()
         if not system.is_windows() and os.geteuid() == 0:
             raise schedule.ScheduleError(
-                "Run `kapici schedule status` without sudo, from the account that scans."
+                t("Run `kapici schedule status` without sudo, from the account that scans.")
             )
         job = backend.query()
         current = str(backend.program()) if job else ""
     if job is None:
-        typer.echo("Scheduled scans are not set up. Run `kapici schedule install`.")
+        typer.echo(t("Scheduled scans are not set up. Run `kapici schedule install`."))
         raise typer.Exit(code=7)
 
-    typer.echo(f"Scheduled scans: every {job.minutes} minutes")
+    typer.echo(t("Scheduled scans: every {minutes} minutes", minutes=job.minutes))
     healthy = True
     if not os.path.exists(job.program):  # unlike Path.exists, never raises
         healthy = False
         typer.echo(
-            f"Warning: {job.program} no longer exists, so no scan can start. "
-            "Run `kapici schedule install` again."
+            t(
+                "Warning: {program} no longer exists, so no scan can start. "
+                "Run `kapici schedule install` again.",
+                program=job.program,
+            )
         )
     elif os.path.normcase(job.program) != os.path.normcase(current):
         typer.echo(
-            f"Warning: scans use another installation of Kapici: {job.program}. "
-            "Run `kapici schedule install` to use this one."
+            t(
+                "Warning: scans use another installation of Kapici: {program}. "
+                "Run `kapici schedule install` to use this one.",
+                program=job.program,
+            )
         )
 
     folder = store.default_db_path().parent
     state = runlog.load_state(folder)
-    outcome = f" - {runlog.EXPLANATIONS[state.last_result]}" if state.last_result else ""
-    typer.echo(f"Last run: {_local(state.last_run) if state.last_run else 'never'}{outcome}")
-    success = _local(state.last_success) if state.last_success else "never"
-    typer.echo(f"Last successful scan: {success}")
-    typer.echo(f"Failures in a row: {state.failures}")
+    outcome = f" - {t(runlog.EXPLANATIONS[state.last_result])}" if state.last_result else ""
+    typer.echo(
+        t(
+            "Last run: {time}{outcome}",
+            time=_local(state.last_run) if state.last_run else t("never"),
+            outcome=outcome,
+        )
+    )
+    success = _local(state.last_success) if state.last_success else t("never")
+    typer.echo(t("Last successful scan: {time}", time=success))
+    typer.echo(t("Failures in a row: {count}", count=state.failures))
     alerts, text = _alerts_text()
     typer.echo(text)
     if alerts and store.default_db_path().exists():
@@ -785,15 +1006,21 @@ def schedule_status() -> None:
         except (typer.Exit, sqlite3.Error):
             healthy = False  # no scan can work either; _open_store has said why
         if waiting:
-            typer.echo(f"{waiting} notification(s) waiting to be sent. Try `kapici notify test`.")
-    typer.echo(f"Log: {folder / runlog.LOG_FILE}")
+            typer.echo(
+                t(
+                    "{count} notification(s) waiting to be sent. Try `kapici notify test`.",
+                    count=waiting,
+                )
+            )
+    typer.echo(t("Log: {path}", path=folder / runlog.LOG_FILE))
     if not healthy or state.failures >= runlog.ALERT_AFTER:
         raise typer.Exit(code=7)
 
 
-@schedule_app.command("remove")
+@schedule_app.command(
+    "remove", help=t("Stop scheduled scans. The inventory, home network and settings are kept.")
+)
 def schedule_remove() -> None:
-    """Stop scheduled scans. The inventory, home network and settings are kept."""
     with _schedule_errors():
         backend = schedule.backend()
         if system.is_windows():
@@ -809,11 +1036,11 @@ def schedule_remove() -> None:
                 folder = schedule_linux.data_folder(user)
                 clean = handover.as_user(user, lambda: runlog.remove_files(folder))
     if not removed:
-        typer.echo("Scheduled scans are not set up.")
+        typer.echo(t("Scheduled scans are not set up."))
         return
-    typer.echo("Scheduled scans removed. The inventory and settings are unchanged.")
+    typer.echo(t("Scheduled scans removed. The inventory and settings are unchanged."))
     if not clean:
-        typer.echo("Warning: the log and state files could not be deleted.", err=True)
+        typer.echo(t("Warning: the log and state files could not be deleted."), err=True)
 
 
 def _remove_run_files(folder: Path) -> bool:
@@ -831,16 +1058,20 @@ def _open_existing_store(db: Path | None) -> Iterator[sqlite3.Connection]:
     try:
         missing = not path.exists()
     except OSError as exc:
-        typer.echo(f"Error: cannot open the inventory at {path}: {exc}", err=True)
+        typer.echo(
+            t("Error: cannot open the inventory at {path}: {error}", path=path, error=exc), err=True
+        )
         raise typer.Exit(code=4) from exc
     if missing:
-        typer.echo("Error: there is no inventory yet. Run `kapici scan` first.", err=True)
+        typer.echo(t("Error: there is no inventory yet. Run `kapici scan` first."), err=True)
         raise typer.Exit(code=2)
     try:
         with _open_store(path) as conn:
             yield conn
     except sqlite3.Error as exc:
-        typer.echo(f"Error: cannot use the inventory at {path}: {exc}", err=True)
+        typer.echo(
+            t("Error: cannot use the inventory at {path}: {error}", path=path, error=exc), err=True
+        )
         raise typer.Exit(code=4) from exc
 
 
@@ -860,7 +1091,9 @@ def _open_store(db: Path | None) -> Iterator[sqlite3.Connection]:
     try:
         conn = store.open_db(path)
     except (OSError, sqlite3.Error, RuntimeError) as exc:
-        typer.echo(f"Error: cannot open the inventory at {path}: {exc}", err=True)
+        typer.echo(
+            t("Error: cannot open the inventory at {path}: {error}", path=path, error=exc), err=True
+        )
         raise typer.Exit(code=4) from exc
     try:
         yield conn

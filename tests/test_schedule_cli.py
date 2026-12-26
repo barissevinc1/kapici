@@ -391,3 +391,15 @@ def test_installed_user_comes_from_the_unit(
     assert schedule_linux.installed_user() == pwd.getpwnam("daemon")
     (tmp_path / schedule_linux.SERVICE).write_text("[Service]\nUser=no-such-user\n")
     assert schedule_linux.installed_user() is None
+
+
+def test_status_in_turkish(backend: Backend, turkish: None) -> None:
+    backend.job = Job(sys.executable, 15)
+    folder = store.default_db_path().parent
+    runlog.save_state(folder, State(last_run=NOW, last_result=Result.NO_ROUTER, failures=3))
+    result = runner.invoke(app, ["schedule", "status"])
+    assert result.exit_code == 7
+    assert "15 dakikada bir" in result.output
+    assert "Modem bulunamadı veya yanıt vermedi." in result.output
+    assert "Son başarılı tarama: yok" in result.output
+    assert "Art arda başarısızlık: 3" in result.output

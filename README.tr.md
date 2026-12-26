@@ -30,9 +30,9 @@ sudo kapici scan --network 192.168.1.0/24
 
 ARP taraması ham soket erişimi ister, bu yüzden `kapici scan` komutu `sudo` ile çalışır. Zamanlanmış taramalar root olarak çalışmaz: systemd servisinin yalnızca `CAP_NET_RAW` yetkisi vardır. Sistemdeki Python'a `setcap` uygulamaktan kaçın: bu, makinedeki her Python betiğine ham soket erişimi verir.
 
-Her tarama yerel bir envantere kaydedilir (`~/.local/share/kapici/kapici.db`, yalnızca senin okuyabileceğin izinlerle; `sudo` ile çalışınca root'un ev dizininde durur). Cihaz bulan ilk tarama başlangıç envanteri olur ve uyarı üretmez. Sonrasında `kapici scan` cihazları `NEW` (yeni), `BACK` (24 saatten uzun süre yoktu) veya `IP CHANGED` (IP değişti) olarak işaretler. Hiçbir şey kaydetmeden taramak için `--no-save`, Kapıcı'nın gördüğü tüm cihazları listelemek için `kapici devices` kullanılır. Tek tek görülme kayıtları 30 gün sonra silinir.
+Her tarama yerel bir envantere kaydedilir (`~/.local/share/kapici/kapici.db`, yalnızca senin okuyabileceğin izinlerle; `sudo` ile çalışınca root'un ev dizininde durur). Cihaz bulan ilk tarama başlangıç envanteri olur ve uyarı üretmez. Sonrasında `kapici scan` cihazları `YENİ`, `DÖNDÜ` (24 saatten uzun süre yoktu) veya `IP DEĞİŞTİ` olarak işaretler. Hiçbir şey kaydetmeden taramak için `--no-save`, Kapıcı'nın gördüğü tüm cihazları listelemek için `kapici devices` kullanılır. Tek tek görülme kayıtları 30 gün sonra silinir.
 
-Kapıcı her cihaz için üreticiyi (Scapy ile gelen çevrimdışı OUI veritabanından) ve hostname'i de gösterir (ters DNS sorgusu, bilgisayarının zaten kullandığı DNS sunucusuna sorulur; `--no-resolve` ile kapatılır). Telefonlar ve dizüstü bilgisayarlar çoğu zaman rastgele "özel" MAC adresi kullanır: bunlar `(random MAC)` olarak işaretlenir ve adres değiştiğinde aynı cihaz yeniden `NEW` görünebilir.
+Kapıcı her cihaz için üreticiyi (Scapy ile gelen çevrimdışı OUI veritabanından) ve hostname'i de gösterir (ters DNS sorgusu, bilgisayarının zaten kullandığı DNS sunucusuna sorulur; `--no-resolve` ile kapatılır). Telefonlar ve dizüstü bilgisayarlar çoğu zaman rastgele "özel" MAC adresi kullanır: bunlar `(rastgele MAC)` olarak işaretlenir ve adres değiştiğinde aynı cihaz yeniden `YENİ` görünebilir.
 
 Listelerde tanıyabilmek için cihazlarınıza ad verin:
 
@@ -41,7 +41,7 @@ kapici name set 192.168.1.23 "Salon televizyonu"
 kapici name remove "Salon televizyonu"
 ```
 
-Cihazı IP adresi, MAC adresi veya mevcut adıyla seçebilirsiniz. Birden fazla cihaz eşleşirse Kapıcı hiçbir şeyi değiştirmez ve eşleşenleri listeler. Rastgele adresi değiştiği için bir telefon yeniden `NEW` görünürse yeni kayda aynı adı verin. Ad vermek hiçbir uyarıyı susturmaz. Linux'ta taramayı `sudo` ile yapıyorsanız burada da `sudo` kullanın; zamanlanmış tarama kullanıyorsanız kendi hesabınızı kullanın.
+Cihazı IP adresi, MAC adresi veya mevcut adıyla seçebilirsiniz. Birden fazla cihaz eşleşirse Kapıcı hiçbir şeyi değiştirmez ve eşleşenleri listeler. Rastgele adresi değiştiği için bir telefon yeniden `YENİ` görünürse yeni kayda aynı adı verin. Ad vermek hiçbir uyarıyı susturmaz. Linux'ta taramayı `sudo` ile yapıyorsanız burada da `sudo` kullanın; zamanlanmış tarama kullanıyorsanız kendi hesabınızı kullanın.
 
 Kapıcı genel ağları ve /24'ten büyük ağları reddeder (/16'ya kadar izin vermek için `--allow-large`).
 
@@ -53,6 +53,12 @@ Her 15 dakikada bir kendiliğinden taramak için ilk taramanızdan sonra `kapici
 
 Envanteri `kapici backup` ile yedekleyin, `kapici restore DOSYA` ile yedeğe dönün, cihaz listesini `kapici export cihazlar.csv` ile tablo dosyasına yazın. Bkz. [docs/tr/yedekleme.md](docs/tr/yedekleme.md).
 
+### Dil
+
+Kapıcı, sisteminizin diline göre Türkçe veya İngilizce konuşur. Dili kendiniz seçmek için `kapici language tr` veya `kapici language en` çalıştırın; `kapici language auto` yeniden sistemin diline döner. Seçiminiz bildirimlerde ve zamanlanmış taramalarda da geçerlidir. Linux'ta `sudo` ile çalışan komutların ayarı ayrıdır: `sudo kapici language tr`.
+
+Tek bir çalıştırma için `KAPICI_LANG` ortam değişkenini `tr` veya `en` yapın. Bazı mesajlar Typer kitaplığından, Windows'tan veya SQLite'tan gelir ve çevrilmez. Zamanlanmış taramaların günlüğü her zaman İngilizcedir.
+
 ## Planlanan özellikler (v0.1)
 
 - Yerel alt ağda ARP taraması
@@ -61,7 +67,7 @@ Envanteri `kapici backup` ile yedekleyin, `kapici restore DOSYA` ile yedeğe dö
 - Windows ve Linux'ta zamanlanmış tarama (hazır)
 - Tanıdık cihazlara takma ad verme (hazır)
 - CSV/JSON dışa aktarma ve yedekleme (hazır)
-- İngilizce ve Türkçe arayüz
+- İngilizce ve Türkçe arayüz (hazır)
 
 ## Geliştirme
 

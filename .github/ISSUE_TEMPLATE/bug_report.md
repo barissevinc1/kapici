@@ -14,4 +14,6 @@ labels: bug
 
 **Environment / Ortam:** OS, Python version, output of `kapici version`
 
+If you paste output of Kapici, please make it in English: `KAPICI_LANG=en kapici ...`, or in PowerShell `$env:KAPICI_LANG = "en"` first. / Kapıcı çıktısı ekliyorsan İngilizce al: `KAPICI_LANG=en kapici ...`, PowerShell'de önce `$env:KAPICI_LANG = "en"`.
+
 > Please replace real MAC and IP addresses before posting. / Lütfen gerçek MAC ve IP adreslerini değiştirerek paylaş.

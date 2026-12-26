@@ -181,3 +181,46 @@ def test_remove_needs_root(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(linux.os, "geteuid", lambda: 1000)
     with pytest.raises(ScheduleError, match="sudo"):
         linux.remove()
+
+
+@pytest.fixture
+def lang(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("tr_TR.UTF-8", "tr_TR.UTF-8"),
+        ("en_US.UTF-8", "C.UTF-8"),
+        ("tr_TR\nExecStart=/bin/x", "tr_TR.UTF-8"),
+        ("xx\nExecStart=/bin/x", "C.UTF-8"),
+    ],
+)
+def test_unit_and_checks_get_the_language(
+    lang: pytest.MonkeyPatch, fake: Fake, value: str, expected: str
+) -> None:
+    lang.setenv("LANG", value)
+    assert [line for line in unit().splitlines() if "LANG" in line] == [
+        f"Environment=LANG={expected}"
+    ]
+    assert unit().count("ExecStart=") == 1
+    linux.run_as(USER, ["version"])  # type: ignore[arg-type]
+    assert f" LANG={expected} " in fake.calls[-1]
+
+
+def test_the_service_does_not_override_a_choice(lang: pytest.MonkeyPatch) -> None:
+    # KAPICI_LANG would win over `kapici language`, so it never goes into the unit.
+    lang.setenv("KAPICI_LANG", "tr")
+    assert "KAPICI" not in unit()
+    assert "Environment=LANG=C.UTF-8" in unit().splitlines()
+
+
+def test_unit_without_a_language_is_still_read(lang: pytest.MonkeyPatch, fake: Fake) -> None:
+    linux.install(15)
+    path = linux.UNIT_DIR / linux.SERVICE
+    old = [line for line in path.read_text(encoding="utf-8").splitlines() if "LANG" not in line]
+    path.write_text("\n".join(old), encoding="utf-8")
+    assert linux.query() == Job(linux.program(), 15)

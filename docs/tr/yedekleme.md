@@ -24,7 +24,7 @@ kapici backup E:\
 kapici backup /media/usb
 ```
 
-**Yedeğe girmeyenler:** ntfy konusu ve token'ı sır olduğu için bildirim ayarlarınız, bir de zamanlanmış taramaların günlüğü ve durum dosyası.
+**Yedeğe girmeyenler:** ntfy topic'i ve token'ı sır olduğu için bildirim ayarlarınız, bir de zamanlanmış taramaların günlüğü ve durum dosyası.
 
 **Yedekler şifrelenmez.** Dosyayı okuyabilen herkes cihazlarınızı ve MAC adreslerini görür. USB belleklerin çoğu zaman kendi koruması yoktur. Eşitlenen klasörler (OneDrive, Dropbox) ise dosyayı o hizmete gönderir.
 
@@ -40,7 +40,7 @@ Mevcut envanteriniz bozuksa Kapıcı onu `backups` klasöründe dosya olarak sak
 
 Sonrasında:
 
-- Yedek alındıktan sonra ilk kez görülen cihazlar yeniden `NEW` görünür ve bildirilir.
+- Yedek alındıktan sonra ilk kez görülen cihazlar yeniden `YENİ` görünür ve bildirilir.
 - Yedek alındığında bekleyen bildirimler gönderilmez.
 - Ev ağı yedekteki ağ olur. Aradan geçen sürede modeminizi değiştirdiyseniz `kapici home forget` çalıştırıp evdeyken yeniden tarayın.
 
@@ -48,7 +48,7 @@ Sonrasında:
 
 1. Eski bilgisayarda, hedef olarak USB belleği yazıp `kapici backup` çalıştırın.
 2. Yeni bilgisayara Kapıcı'yı kurun ve `kapici restore DOSYA` çalıştırın.
-3. Bildirimleri `kapici notify init` ile yeniden kurun. Bu komut yeni bir konu oluşturur, ntfy uygulamasında o konuya abone olun.
+3. Bildirimleri `kapici notify init` ile yeniden kurun. Bu komut yeni bir topic oluşturur, ntfy uygulamasında ona abone olun.
 4. Zamanlanmış tarama istiyorsanız `kapici schedule install` çalıştırın.
 
 ## Cihaz listesini dışa aktarın
