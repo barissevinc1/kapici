@@ -19,10 +19,11 @@ class ScheduleError(Exception):
 
 @dataclass(frozen=True)
 class Job:
-    """An installed schedule: which Python runs Kapici, and how often."""
+    """An installed schedule: which Python runs Kapici, how often, and whether it is turned on."""
 
     program: str
     minutes: int
+    enabled: bool | None = None  # None: the system gave no clear answer
 
 
 def backend() -> ModuleType:

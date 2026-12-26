@@ -139,3 +139,13 @@ def test_remove_files_leaves_inventory(tmp_path: Path) -> None:
 def test_state_is_plain_json(tmp_path: Path) -> None:
     runlog.save_state(tmp_path, State(failures=1))
     assert json.loads((tmp_path / runlog.STATE_FILE).read_text())["failures"] == 1
+
+
+def test_is_old() -> None:
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+
+    def old(minutes_ago: int) -> bool:
+        return runlog.is_old(State(last_run=now - timedelta(minutes=minutes_ago)), 15, now)
+
+    assert [old(m) for m in (-600, 0, 45, 46)] == [False, False, False, True]
+    assert not runlog.is_old(State(), 15, now)

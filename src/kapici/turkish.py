@@ -161,6 +161,8 @@ TURKISH: dict[str, str] = {
     "Scheduled scans: every {minutes} minutes": "Zamanlanmış taramalar: {minutes} dakikada bir",
     "Warning: {program} no longer exists, so no scan can start. Run `kapici schedule install` again.": "Uyarı: {program} artık yok, bu yüzden hiçbir tarama başlayamaz. `kapici schedule install` komutunu yeniden çalıştırın.",
     "Warning: scans use another installation of Kapici: {program}. Run `kapici schedule install` to use this one.": "Uyarı: taramalar başka bir Kapıcı kurulumunu kullanıyor: {program}. Bunu kullanmak için `kapici schedule install` çalıştırın.",
+    "Warning: scheduled scans are turned off, so nothing is scanned. Run `kapici schedule install` to turn them on.": "Uyarı: zamanlanmış taramalar kapalı, bu yüzden hiçbir şey taranmıyor. Açmak için `kapici schedule install` çalıştırın.",
+    "Note: that is longer ago than expected. This is normal if the computer was off or asleep.": "Not: bu, beklenenden uzun süre önce. Bilgisayar kapalıysa veya uykudaysa bu normaldir.",
     "Last run: {time}{outcome}": "Son çalışma: {time}{outcome}",
     "Last successful scan: {time}": "Son başarılı tarama: {time}",
     "Failures in a row: {count}": "Art arda başarısızlık: {count}",

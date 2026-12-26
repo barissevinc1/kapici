@@ -17,7 +17,7 @@ import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, NoReturn, TextIO
@@ -965,6 +965,14 @@ def schedule_status() -> None:
 
     typer.echo(t("Scheduled scans: every {minutes} minutes", minutes=job.minutes))
     healthy = True
+    if job.enabled is False:
+        healthy = False
+        typer.echo(
+            t(
+                "Warning: scheduled scans are turned off, so nothing is scanned. "
+                "Run `kapici schedule install` to turn them on."
+            )
+        )
     if not os.path.exists(job.program):  # unlike Path.exists, never raises
         healthy = False
         typer.echo(
@@ -993,6 +1001,13 @@ def schedule_status() -> None:
             outcome=outcome,
         )
     )
+    if job.enabled is not False and runlog.is_old(state, job.minutes, datetime.now(UTC)):
+        typer.echo(
+            t(
+                "Note: that is longer ago than expected. "
+                "This is normal if the computer was off or asleep."
+            )
+        )
     success = _local(state.last_success) if state.last_success else t("never")
     typer.echo(t("Last successful scan: {time}", time=success))
     typer.echo(t("Failures in a row: {count}", count=state.failures))

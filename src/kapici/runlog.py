@@ -10,7 +10,7 @@ import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
@@ -68,12 +68,18 @@ def needs_alert(state: State) -> bool:
     return state.failures >= ALERT_AFTER and not state.alerted
 
 
+def is_old(state: State, minutes: int, now: datetime) -> bool:
+    """Whether scans every `minutes` should have run again long ago."""
+    return state.last_run is not None and now - state.last_run > timedelta(minutes=3 * minutes)
+
+
 def _time(value: object) -> datetime | None:
     if value is None:
         return None
     moment = datetime.fromisoformat(str(value))
     if moment.tzinfo is None:
         raise ValueError("a time without a zone")
+    moment.astimezone()  # OverflowError if it cannot be shown in local time
     return moment
 
 
@@ -94,7 +100,7 @@ def load_state(folder: Path) -> State:
             failures=failures,
             alerted=alerted,
         )
-    except (OSError, ValueError):
+    except (OSError, ValueError, OverflowError):
         return State()
 
 

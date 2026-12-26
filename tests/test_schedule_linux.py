@@ -224,3 +224,40 @@ def test_unit_without_a_language_is_still_read(lang: pytest.MonkeyPatch, fake: F
     old = [line for line in path.read_text(encoding="utf-8").splitlines() if "LANG" not in line]
     path.write_text("\n".join(old), encoding="utf-8")
     assert linux.query() == Job(linux.program(), 15)
+
+
+@pytest.mark.parametrize(
+    ("enabled", "active", "expected"),
+    [
+        ("enabled", "active", True),
+        ("disabled", "active", False),
+        ("masked", "inactive", False),
+        ("enabled", "inactive", False),
+        ("enabled", "failed", False),
+        ("enabled", "activating", None),
+        ("", "", None),
+        ("static", "active", None),
+        ("enabled", None, None),
+        (None, None, None),
+    ],
+)
+def test_timer_state(
+    fake: Fake,
+    monkeypatch: pytest.MonkeyPatch,
+    enabled: str | None,
+    active: str | None,
+    expected: bool | None,
+) -> None:
+    linux.install(15)
+
+    def answer(args: list[str]) -> subprocess.CompletedProcess[bytes]:
+        word = {"is-enabled": enabled, "is-active": active}[args[1]]
+        assert args[0] == "systemctl" and args[2] == linux.TIMER
+        if word is None:
+            raise ScheduleError("systemctl could not be run")
+        return subprocess.CompletedProcess(args, 0, f"{word}\n".encode(), b"")
+
+    monkeypatch.setattr(linux, "_run", answer)
+    job = linux.query()
+    assert job is not None
+    assert job.enabled is expected

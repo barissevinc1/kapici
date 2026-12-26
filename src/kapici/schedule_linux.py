@@ -228,7 +228,23 @@ def query() -> Job | None:
         raise ScheduleError(
             t("The Kapici units were changed by hand. Run `sudo kapici schedule install` again.")
         )
-    return Job(program=_unquote(command.group(1)), minutes=int(interval.group(1)))
+    return Job(
+        program=_unquote(command.group(1)), minutes=int(interval.group(1)), enabled=_timer_is_on()
+    )
+
+
+def _timer_is_on() -> bool | None:
+    """Whether the timer runs now and after a restart; None without a clear answer."""
+    try:
+        enabled, active = (
+            _run(["systemctl", question, TIMER]).stdout.decode("utf-8", "replace").strip()
+            for question in ("is-enabled", "is-active")
+        )
+    except ScheduleError:
+        return None
+    if enabled in ("disabled", "masked") or active in ("inactive", "failed"):
+        return False
+    return True if (enabled, active) == ("enabled", "active") else None
 
 
 def remove() -> bool:
