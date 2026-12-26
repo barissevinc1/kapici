@@ -117,7 +117,7 @@ def test_query_ignores_localised_output(
     output = ("\r\n" + win.task_xml(program, USER, 90)).encode(encoding)
     monkeypatch.setattr(win, "_console_encoding", lambda: encoding)
     use(monkeypatch, Fake(output=output))
-    assert win.query() == Job(program=program, minutes=90)
+    assert win.query() == Job(program=program, minutes=90, enabled=True)
 
 
 @pytest.mark.parametrize(
@@ -139,7 +139,7 @@ def test_query_reads_program_the_code_page_cannot_show(
     output = win.task_xml(ODD, USER, 15).encode("cp437", "replace")
     use(monkeypatch, Fake(output=output))
     monkeypatch.setattr(win, "_console_encoding", lambda: "cp437")
-    assert win.query() == Job(program=ODD, minutes=15)
+    assert win.query() == Job(program=ODD, minutes=15, enabled=True)
 
 
 @pytest.mark.parametrize("code", [1, 0x80070005, -2147024891])
@@ -186,3 +186,25 @@ def test_run_problems_are_schedule_errors(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(win.subprocess, "run", broken)
     with pytest.raises(ScheduleError):
         real_run(["/Query"])
+
+
+def _enabled(ready: Path, monkeypatch: pytest.MonkeyPatch, xml: str) -> bool | None:
+    use(monkeypatch, Fake(output=xml.encode("utf-16")))
+    job = win.query()
+    assert job is not None
+    return job.enabled
+
+
+def test_query_tells_whether_the_task_is_enabled(
+    ready: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    xml = win.task_xml(ODD, USER, 15)
+    on = "<Enabled>true</Enabled>"
+    first, second = xml.index(on), xml.rindex(on)
+    assert first < xml.index("</Triggers>") < second
+    trigger = xml[:first] + "<Enabled>false</Enabled>" + xml[first + len(on) :]
+    task = xml[:second] + "<Enabled>false</Enabled>" + xml[second + len(on) :]
+    assert _enabled(ready, monkeypatch, xml) is True
+    assert _enabled(ready, monkeypatch, trigger) is False
+    assert _enabled(ready, monkeypatch, task) is False
+    assert _enabled(ready, monkeypatch, xml.replace(on, "")) is True  # the default of Windows

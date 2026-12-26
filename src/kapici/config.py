@@ -50,7 +50,7 @@ class ConfigError(ValueError):
 @dataclass(frozen=True)
 class NotifyConfig:
     server: str
-    topic: str
+    topic: str = field(repr=False)  # works like a password
     token: str | None = field(repr=False)
     detail: Detail
     events: frozenset[str]
@@ -81,6 +81,16 @@ def _read(path: Path) -> dict[str, Any] | None:
         raise ConfigError(t("{path} is not valid TOML: {error}", path=path, error=exc)) from exc
     except OSError as exc:
         raise ConfigError(t("Cannot read {path}: {error}", path=path, error=exc.strerror)) from exc
+
+
+def others_can_read(path: Path) -> bool:
+    """Whether other users have access to the file. Not checked on Windows."""
+    if system.is_windows():
+        return False
+    try:
+        return bool(path.stat().st_mode & 0o077)
+    except OSError:
+        return False
 
 
 def read_language(path: Path | None = None) -> object:
@@ -188,7 +198,7 @@ def load_notify_config(
     file_token = section.get("token")
     if file_token is not None and not isinstance(file_token, str):
         raise ConfigError(t("[notify] token in {path} must be a string.", path=path))
-    if file_token and not system.is_windows() and path.stat().st_mode & 0o077:
+    if file_token and others_can_read(path):
         raise ConfigError(
             t(
                 "{path} holds a token but other users can read it. Run `chmod 600 {path}`, "

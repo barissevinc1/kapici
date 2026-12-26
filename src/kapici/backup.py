@@ -83,6 +83,16 @@ def backups_folder(db: Path) -> Path:
     return db.parent / "backups"
 
 
+def make_folder(folder: Path, *, parents: bool = False) -> None:
+    try:
+        folder.mkdir(mode=0o700, parents=parents, exist_ok=True)
+    except FileExistsError as exc:
+        # Not passed on as it is: it would read as if the backup itself existed already.
+        raise NotADirectoryError(
+            t("a file with the name of the folder is in the way: {path}", path=folder)
+        ) from exc
+
+
 def default_name(now: datetime, label: str = "") -> str:
     return "-".join(part for part in ("kapici", label, f"{now:%Y-%m-%d-%H%M%S}") if part) + ".db"
 
@@ -260,7 +270,7 @@ def replace_contents(conn: sqlite3.Connection, saved: Path, keep: Path) -> None:
 
 def put_in_place(saved: Path, path: Path) -> None:
     """Restore where there is no inventory; FileExistsError if one has appeared meanwhile."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    make_folder(path.parent, parents=True)
     files.write_new(path, lambda temporary: _fill(saved, temporary))
 
 

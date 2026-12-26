@@ -17,7 +17,7 @@ import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, NoReturn, TextIO
@@ -57,10 +57,22 @@ from kapici.texts import mark, t
 
 texts.use(language.detect()[0])
 
+
+def _expand_path(value: Path | None) -> Path | None:
+    """Expand ~ and variables in a path on Windows, where the shell leaves them to the program.
+
+    Without this, --db "%LOCALAPPDATA%\\..." would quietly start a second, empty inventory.
+    """
+    if value is None or not system.is_windows() or os.path.lexists(value):
+        return value
+    return Path(os.path.expandvars(os.path.expanduser(value)))
+
+
 DbOption = Annotated[
     Path | None,
     typer.Option(
         "--db",
+        callback=_expand_path,
         help=(
             t(
                 "Inventory database. Default: ~/.local/share/kapici/kapici.db (Linux), "
@@ -104,6 +116,20 @@ def _redirected_encoding() -> str | None:
         return None
 
 
+_PLAIN = {"…": "...", "‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"}
+
+
+def _plain(error: UnicodeError) -> tuple[str, int]:
+    """For characters the output cannot hold: the nearest plain text, or a question mark."""
+    if not isinstance(error, UnicodeEncodeError):
+        raise error
+    missing = error.object[error.start : error.end]
+    return "".join(_PLAIN.get(character, "?") for character in missing), error.end
+
+
+codecs.register_error("kapici", _plain)
+
+
 def make_output_safe(*streams: TextIO) -> None:
     """Replace characters a stream cannot encode instead of crashing.
 
@@ -115,7 +141,7 @@ def make_output_safe(*streams: TextIO) -> None:
             encoding = None
             if stream in (sys.__stdout__, sys.__stderr__) and not stream.isatty():
                 encoding = _redirected_encoding()
-            stream.reconfigure(encoding=encoding, errors="replace")
+            stream.reconfigure(encoding=encoding, errors="kapici")
 
 
 class _Kapici(TyperGroup):
@@ -123,6 +149,9 @@ class _Kapici(TyperGroup):
 
     def main(self, *args: Any, **kwargs: Any) -> Any:
         make_output_safe(sys.stdout, sys.stderr)
+        # On Windows, Typer would replace *, ?, ~, $X and %X% in every argument, also in a device
+        # name. Only paths need that; see _expand_path.
+        kwargs["windows_expand_args"] = False
         return super().main(*args, **kwargs)
 
 
@@ -174,6 +203,7 @@ app = typer.Typer(
     cls=_Kapici,
     help=t("Kapici: keeps an inventory of the devices on your own home network."),
     no_args_is_help=True,
+    pretty_exceptions_show_locals=False,  # they could show a topic or token
 )
 
 
@@ -349,7 +379,7 @@ def _perform_scan(
                 err=True,
             )
 
-    elif (db or store.default_db_path()).exists():
+    elif _inventory_exists(db or store.default_db_path()):
         with _open_store(db) as conn:
             aliases = _names_for_display(conn)
 
@@ -426,6 +456,7 @@ def backup_command(
         Path | None,
         typer.Argument(
             metavar="DEST",
+            callback=_expand_path,
             help=t("A folder or a new file. Default: the backups folder next to the inventory."),
         ),
     ] = None,
@@ -448,7 +479,7 @@ def backup_command(
         try:
             if dest is None:
                 folder = backup.backups_folder(db or store.default_db_path())
-                folder.mkdir(mode=0o700, exist_ok=True)
+                backup.make_folder(folder)
                 path = backup.free_path(folder, now)
             else:
                 path = backup.free_path(dest, now) if dest.is_dir() else dest
@@ -463,7 +494,10 @@ def backup_command(
 @app.command("restore", help=t("Go back to a backup. The current inventory is saved first."))
 def restore_command(
     file: Annotated[
-        Path, typer.Argument(metavar="FILE", help=t("A file made by `kapici backup`."))
+        Path,
+        typer.Argument(
+            metavar="FILE", callback=_expand_path, help=t("A file made by `kapici backup`.")
+        ),
     ],
     yes: Annotated[
         bool, typer.Option("--yes", "-y", help=t("Do not ask for confirmation."))
@@ -516,7 +550,7 @@ def _restore(file: Path, path: Path, folder: Path, *, ask: bool, option: str) ->
     try:
         if present or damaged:
             backups = backup.backups_folder(path)
-            backups.mkdir(mode=0o700, exist_ok=True)
+            backup.make_folder(backups)
             kept = backup.free_path(backups, datetime.now().astimezone(), "before-restore")
         if kept is None:
             backup.put_in_place(saved, path)
@@ -576,7 +610,12 @@ def _summary_text(s: backup.Summary) -> str:
 @app.command("export", help=t("Write the device list to a CSV or JSON file."))
 def export_command(
     file: Annotated[
-        Path, typer.Argument(metavar="FILE", help=t("The file to write, ending in .csv or .json."))
+        Path,
+        typer.Argument(
+            metavar="FILE",
+            callback=_expand_path,
+            help=t("The file to write, ending in .csv or .json."),
+        ),
     ],
     separator: Annotated[
         str | None,
@@ -745,6 +784,16 @@ def notify_test() -> None:
     if cfg is None:
         typer.echo(t("Error: notifications are not set up. Run `kapici notify init`."), err=True)
         raise typer.Exit(code=6)
+    path = config.default_config_path()
+    if config.others_can_read(path):
+        typer.echo(
+            t(
+                "Warning: other users can read {path}, and with it your topic. "
+                "Run `chmod 600 {path}`.",
+                path=path,
+            ),
+            err=True,
+        )
     message = notify.Message(
         t("Kapici test"), t("If you can read this, Kapici notifications work."), "white_check_mark"
     )
@@ -894,7 +943,7 @@ def schedule_check() -> None:
         if not system.is_windows():
             command = "sudo kapici scan"
             path = store.default_db_path()
-            if path.exists():
+            if _inventory_exists(path):
                 with _open_store(path) as conn:
                     if store.list_devices(conn):
                         # In use, so root's inventory will not be copied over it.
@@ -965,6 +1014,14 @@ def schedule_status() -> None:
 
     typer.echo(t("Scheduled scans: every {minutes} minutes", minutes=job.minutes))
     healthy = True
+    if job.enabled is False:
+        healthy = False
+        typer.echo(
+            t(
+                "Warning: scheduled scans are turned off. "
+                "Run `kapici schedule install` to turn them on."
+            )
+        )
     if not os.path.exists(job.program):  # unlike Path.exists, never raises
         healthy = False
         typer.echo(
@@ -993,25 +1050,33 @@ def schedule_status() -> None:
             outcome=outcome,
         )
     )
+    if job.enabled is not False and runlog.is_old(state, job.minutes, datetime.now(UTC)):
+        typer.echo(
+            t(
+                "Note: that is longer ago than expected. "
+                "This is normal if the computer was off or asleep. "
+                "Otherwise run `kapici schedule install` again."
+            )
+        )
     success = _local(state.last_success) if state.last_success else t("never")
     typer.echo(t("Last successful scan: {time}", time=success))
     typer.echo(t("Failures in a row: {count}", count=state.failures))
     alerts, text = _alerts_text()
     typer.echo(text)
-    if alerts and store.default_db_path().exists():
-        waiting = 0
-        try:
+    waiting = 0
+    try:
+        if _inventory_exists(store.default_db_path()) and alerts:
             with _open_store(None) as conn:
                 waiting = len(store.pending_events(conn))
-        except (typer.Exit, sqlite3.Error):
-            healthy = False  # no scan can work either; _open_store has said why
-        if waiting:
-            typer.echo(
-                t(
-                    "{count} notification(s) waiting to be sent. Try `kapici notify test`.",
-                    count=waiting,
-                )
+    except (typer.Exit, sqlite3.Error):
+        healthy = False  # no scan can work either; the reason was printed
+    if waiting:
+        typer.echo(
+            t(
+                "{count} notification(s) waiting to be sent. Try `kapici notify test`.",
+                count=waiting,
             )
+        )
     typer.echo(t("Log: {path}", path=folder / runlog.LOG_FILE))
     if not healthy or state.failures >= runlog.ALERT_AFTER:
         raise typer.Exit(code=7)
@@ -1051,18 +1116,29 @@ def _remove_run_files(folder: Path) -> bool:
     return True
 
 
+def _inventory_exists(path: Path) -> bool:
+    """Whether there is an inventory at `path`; stop if that cannot be found out."""
+    try:
+        path.stat()  # unlike exists(), the same in every Python version
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as exc:
+        _cannot_open(path, exc)
+    return True
+
+
+def _cannot_open(path: Path, exc: Exception) -> NoReturn:
+    typer.echo(
+        t("Error: cannot open the inventory at {path}: {error}", path=path, error=exc), err=True
+    )
+    raise typer.Exit(code=4) from exc
+
+
 @contextmanager
 def _open_existing_store(db: Path | None) -> Iterator[sqlite3.Connection]:
     """Like _open_store, but never creates an inventory; later problems also end cleanly."""
     path = db or store.default_db_path()
-    try:
-        missing = not path.exists()
-    except OSError as exc:
-        typer.echo(
-            t("Error: cannot open the inventory at {path}: {error}", path=path, error=exc), err=True
-        )
-        raise typer.Exit(code=4) from exc
-    if missing:
+    if not _inventory_exists(path):
         typer.echo(t("Error: there is no inventory yet. Run `kapici scan` first."), err=True)
         raise typer.Exit(code=2)
     try:
@@ -1078,7 +1154,7 @@ def _open_existing_store(db: Path | None) -> Iterator[sqlite3.Connection]:
 def _read_home(db: Path | None, *, create: bool) -> store.Home | None:
     """The recorded home, if any. Without `create`, a missing database is not created."""
     path = db or store.default_db_path()
-    if not create and not path.exists():
+    if not create and not _inventory_exists(path):
         return None
     with _open_store(path) as conn:
         return store.get_home(conn)
@@ -1091,10 +1167,7 @@ def _open_store(db: Path | None) -> Iterator[sqlite3.Connection]:
     try:
         conn = store.open_db(path)
     except (OSError, sqlite3.Error, RuntimeError) as exc:
-        typer.echo(
-            t("Error: cannot open the inventory at {path}: {error}", path=path, error=exc), err=True
-        )
-        raise typer.Exit(code=4) from exc
+        _cannot_open(path, exc)
     try:
         yield conn
     finally:

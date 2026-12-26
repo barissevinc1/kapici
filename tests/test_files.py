@@ -1,4 +1,5 @@
 import os
+import re
 import stat
 import sys
 from collections.abc import Callable
@@ -86,3 +87,36 @@ def test_move_waits_for_a_virus_scanner(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(files.time, "sleep", lambda seconds: None)
     files.write_new(tmp_path / "a", good)
     assert (tmp_path / "a").read_bytes() == b"new"
+
+
+def test_a_refused_temporary_file_fails_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # tempfile would retry almost for ever on Windows, for example with ransomware protection.
+    path = tmp_path / "liste.csv"
+    path.write_text("old")
+    tried: list[str] = []
+
+    def refuse(name: str | Path, *args: int) -> int:
+        tried.append(Path(name).name)
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(files.os, "open", refuse)
+    with pytest.raises(PermissionError):
+        files.replace(path, lambda temporary: None)
+    monkeypatch.undo()
+    assert len(tried) == 1
+    assert re.fullmatch(r"\.kapici-[0-9a-f]{16}\.tmp", tried[0])
+    assert path.read_text() == "old"
+    assert [p.name for p in tmp_path.iterdir()] == ["liste.csv"]
+
+
+def test_the_temporary_file_is_never_an_existing_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(files.secrets, "token_hex", lambda n: "0" * 16)
+    taken = tmp_path / f".kapici-{'0' * 16}.tmp"
+    taken.write_text("someone else's")
+    with pytest.raises(OSError):
+        files.replace(tmp_path / "x", lambda temporary: None)
+    assert taken.read_text() == "someone else's"

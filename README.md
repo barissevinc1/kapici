@@ -53,6 +53,8 @@ To scan every 15 minutes without thinking about it, run `kapici schedule install
 
 Save the inventory with `kapici backup`, go back with `kapici restore FILE`, and write the device list to a spreadsheet file with `kapici export devices.csv`. See [docs/backups.md](docs/backups.md).
 
+Small things that do not work well yet are listed in [docs/known-limits.md](docs/known-limits.md).
+
 ### Language
 
 Kapici speaks English or Turkish, following the language of your system. To choose one yourself, run `kapici language en` or `kapici language tr`; `kapici language auto` follows the system again. The choice also applies to notifications and scheduled scans. On Linux, commands with `sudo` have their own setting: `sudo kapici language en`.

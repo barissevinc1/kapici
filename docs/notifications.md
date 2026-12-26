@@ -45,7 +45,7 @@ The server must use `https://`. Kapici refuses plain `http://` unless you set `a
 
 If you use a server that needs a token (a paid ntfy.sh plan with a reserved topic, or your own server), give it to Kapici in one of two ways:
 
-- **Environment variable `KAPICI_NTFY_TOKEN`.** Recommended on Windows, where Kapici cannot check who can read the config file.
+- **Environment variable `KAPICI_NTFY_TOKEN`.** Recommended on Windows, where Kapici cannot check who can read the config file. `$env:KAPICI_NTFY_TOKEN = "..."` holds only for that PowerShell window, and scheduled scans do not see it. For those, open "Edit environment variables for your account" from the Start menu, add the variable there, then sign out and in again.
 - **`token = "tk_..."` in the file.** On Linux, Kapici refuses to use a token from a file that other users can read; fix that with `chmod 600` on the file.
 
 Running your own ntfy server keeps the messages off third-party machines. It needs a computer or small cloud server that is always on. It must run ntfy 2.4.0 (April 2023) or newer: older versions cannot show the Turkish titles that Kapici sends when it speaks Turkish. The main settings, from the [ntfy documentation](https://docs.ntfy.sh/config/):

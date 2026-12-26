@@ -2,7 +2,7 @@ import ipaddress
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -403,3 +403,70 @@ def test_status_in_turkish(backend: Backend, turkish: None) -> None:
     assert "Modem bulunamadı veya yanıt vermedi." in result.output
     assert "Son başarılı tarama: yok" in result.output
     assert "Art arda başarısızlık: 3" in result.output
+
+
+def _status(
+    backend: Backend, enabled: bool | None, last_run: datetime | None, failures: int = 0
+) -> Any:
+    backend.job = Job(sys.executable, 15, enabled)
+    save(State(last_run=last_run, last_result=Result.OK, last_success=last_run, failures=failures))
+    return call("status")
+
+
+def test_status_turned_off(backend: Backend) -> None:
+    result = _status(backend, False, NOW)
+    assert result.exit_code == 7
+    assert "turned off" in result.output
+    assert "nothing is scanned" not in result.output  # a disabled timer can still be active
+    assert "`kapici schedule install`" in result.output
+    assert "longer ago" not in result.output
+
+
+def test_status_without_a_clear_answer_says_nothing(backend: Backend) -> None:
+    result = _status(backend, None, datetime.now(UTC))
+    assert result.exit_code == 0
+    assert "turned off" not in result.output
+
+
+def test_status_with_an_old_run(backend: Backend) -> None:
+    result = _status(backend, True, datetime.now(UTC) - timedelta(days=7))
+    assert result.exit_code == 0  # the computer may have been off
+    assert "longer ago than expected" in result.output
+    assert "`kapici schedule install`" in result.output
+
+
+@pytest.mark.parametrize("ago", [timedelta(minutes=40), timedelta(hours=-3), None])
+def test_status_without_an_old_run(backend: Backend, ago: timedelta | None) -> None:
+    result = _status(backend, True, None if ago is None else datetime.now(UTC) - ago)
+    assert result.exit_code == 0
+    assert "longer ago" not in result.output
+
+
+def test_status_survives_an_impossible_time(backend: Backend) -> None:
+    backend.install(15)
+    save(State(failures=1))
+    path = store.default_db_path().parent / runlog.STATE_FILE
+    path.write_text('{"last_run": "9999-12-31T23:59:59-12:00", "failures": 1, "alerted": false}')
+    result = call("status")
+    assert result.exit_code == 0
+    assert "Last run: never" in result.output
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs POSIX modes and no root"
+)
+def test_status_with_an_unreadable_folder_is_complete(
+    backend: Backend, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_home()
+    config.init_notify_config()
+    backend.install(15)
+    folder = store.default_db_path().parent
+    folder.chmod(0o000)
+    try:
+        result = call("status")
+    finally:
+        folder.chmod(0o700)
+    assert result.exit_code == 7
+    assert "cannot open the inventory" in result.output
+    assert "Log: " in result.output

@@ -21,9 +21,12 @@ def test_windows_task_roundtrip(monkeypatch: pytest.MonkeyPatch) -> None:
     assert schedule_windows.query() is None
     try:
         schedule_windows.install(1440)
-        assert schedule_windows.query() == Job(str(schedule_windows.program()), 1440)
-        schedule_windows.install(15)  # replaces the task
-        assert schedule_windows.query() == Job(str(schedule_windows.program()), 15)
+        assert schedule_windows.query() == Job(str(schedule_windows.program()), 1440, True)
+        done = schedule_windows._run(["/Change", "/TN", name, "/DISABLE"])
+        assert done.returncode == 0, done.stderr
+        assert schedule_windows.query() == Job(str(schedule_windows.program()), 1440, False)
+        schedule_windows.install(15)  # replaces the task and turns it on
+        assert schedule_windows.query() == Job(str(schedule_windows.program()), 15, True)
     finally:
         removed = schedule_windows.remove()
     assert removed is True
@@ -40,7 +43,7 @@ def test_windows_task_with_turkish_path(monkeypatch: pytest.MonkeyPatch, tmp_pat
     monkeypatch.setattr(schedule_windows, "program", lambda: program)
     try:
         schedule_windows.install(1440)
-        assert schedule_windows.query() == Job(str(program), 1440)
+        assert schedule_windows.query() == Job(str(program), 1440, True)
     finally:
         schedule_windows.remove()
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-import tempfile
+import secrets
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -30,9 +30,9 @@ def delete(path: Path) -> None:
 
 def replace(path: Path, fill: Callable[[Path], None]) -> None:
     """Let `fill` write a temporary file, owner-only on Linux, and give it the name `path`."""
-    handle, name = tempfile.mkstemp(prefix=".kapici-", suffix=".tmp", dir=path.parent)
-    os.close(handle)
-    temporary = Path(name)
+    # Not through tempfile: on Windows it retries almost for ever if the folder refuses new files.
+    temporary = path.parent / f".kapici-{secrets.token_hex(8)}.tmp"
+    os.close(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
     try:
         fill(temporary)
         move(temporary, path)

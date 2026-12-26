@@ -314,3 +314,89 @@ def test_db_option_with_a_folder(args: list[str], tmp_path: Path) -> None:
     finally:
         folder.chmod(0o755)
     assert list(folder.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("encoding", "expected"),
+    [("cp857", "ağ... 'a' \"b\" - - ?"), ("cp437", "a?... 'a' \"b\" - - ?"), ("utf-8", None)],
+)
+def test_missing_characters_become_plain_text(encoding: str, expected: str | None) -> None:
+    text = "ağ… ‘a’ “b” – — ☃"
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding=encoding, newline="\n")
+    cli.make_output_safe(stream)
+    stream.write(text)
+    stream.flush()
+    assert raw.getvalue().decode(encoding) == (expected or text)
+
+
+def test_arguments_reach_typer_unexpanded(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(cli.TyperGroup, "main", lambda self, *a, **k: seen.update(k))
+    app(["version"])
+    assert seen["windows_expand_args"] is False
+
+
+@pytest.mark.parametrize("name", ["TV *", "%KAPICI_TEST%", "$KAPICI_TEST", "~", "?.db"])
+def test_a_name_is_stored_as_typed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    # A real process: on Windows, Typer would expand the arguments itself.
+    _scan(monkeypatch, ONE)
+    for other in ("TV 1", "TV 2", "a.db"):
+        (tmp_path / other).write_text("")
+    monkeypatch.setenv("KAPICI_TEST", "expanded")
+    done = _python("-m", "kapici", "name", "set", "192.168.1.5", name, PYTHONUTF8="1")
+    assert done.returncode == 0, done.stderr
+    assert f"Named: {name}" in done.stdout.decode("utf-8")
+
+
+@pytest.fixture
+def home_folder(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A home folder, on a system that counts as Windows."""
+    folder = tmp_path / "home"
+    folder.mkdir()
+    for name in ("HOME", "USERPROFILE", "KAPICI_TEST"):
+        monkeypatch.setenv(name, str(folder))
+    monkeypatch.setattr(system, "is_windows", lambda: True)
+    return folder
+
+
+@pytest.mark.parametrize("start", ["~", "$KAPICI_TEST"])
+def test_paths_are_expanded_on_windows(
+    monkeypatch: pytest.MonkeyPatch, home_folder: Path, tmp_path: Path, start: str
+) -> None:
+    # The Windows shells leave ~ and variables to the program.
+    _scan(monkeypatch, ONE)
+    before = sorted(p.name for p in tmp_path.iterdir())
+    for args in (["backup", f"{start}/b.db"], ["export", f"{start}/x.csv"]):
+        assert runner.invoke(app, args).exit_code == 0
+    assert runner.invoke(app, ["restore", "--yes", f"{start}/b.db"]).exit_code == 0
+    result = runner.invoke(app, ["devices", "--db", f"{start}/b.db"])
+    assert "aa:bb:cc:dd:ee:01" in result.stdout
+    assert {"b.db", "x.csv"} <= {p.name for p in home_folder.iterdir()}
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+
+
+def test_an_existing_path_is_taken_as_typed(home_folder: Path, tmp_path: Path) -> None:
+    (tmp_path / "$KAPICI_TEST").write_text("x")
+    assert cli._expand_path(Path("$KAPICI_TEST")) == Path("$KAPICI_TEST")
+    assert cli._expand_path(None) is None
+
+
+def test_paths_are_left_to_the_shell_elsewhere(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system, "is_windows", lambda: False)
+    assert cli._expand_path(Path("~/x")) == Path("~/x")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs a real Windows")
+def test_percent_variables_in_a_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _scan(monkeypatch, ONE)
+    path = r"%LOCALAPPDATA%\kapici\kapici.db"
+    done = _python("-m", "kapici", "devices", "--db", path, PYTHONUTF8="1")
+    assert "aa:bb:cc:dd:ee:01" in done.stdout.decode("utf-8"), done.stderr
+
+
+def test_tracebacks_never_show_values() -> None:
+    # A token or topic could be in a local variable.
+    assert app.pretty_exceptions_show_locals is False

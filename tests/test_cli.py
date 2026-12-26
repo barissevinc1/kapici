@@ -1,4 +1,5 @@
 import ipaddress
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -546,3 +547,34 @@ def test_unreadable_names_do_not_stop_a_scan(monkeypatch: pytest.MonkeyPatch) ->
     assert "aa:bb:cc:dd:ee:02" in result.output
     dry = runner.invoke(app, ["scan", "-n", "192.168.1.0/24", "--no-save"])
     assert dry.exit_code == 0 and "aa:bb:cc:dd:ee:02" in dry.output
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+@pytest.mark.parametrize(("mode", "warns"), [(0o644, True), (0o640, True), (0o600, False)])
+def test_notify_test_warns_about_a_readable_config(
+    monkeypatch: pytest.MonkeyPatch, mode: int, warns: bool
+) -> None:
+    from kapici import config, notify
+
+    sent = Posts()
+    monkeypatch.setattr(notify, "_http_post", sent)
+    topic = config.init_notify_config().topic
+    path = config.default_config_path()
+    path.chmod(mode)
+    result = runner.invoke(app, ["notify", "test"])
+    assert result.exit_code == 0
+    assert len(sent.calls) == 1
+    assert (f"chmod 600 {path}" in result.stderr) is warns
+    assert topic not in result.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file modes")
+def test_the_warning_does_not_hide_a_failed_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    from kapici import config, notify
+
+    monkeypatch.setattr(notify, "_http_post", Posts(fail=notify.NotifyError("timed out")))
+    config.init_notify_config()
+    config.default_config_path().chmod(0o644)
+    result = runner.invoke(app, ["notify", "test"])
+    assert result.exit_code == 6
+    assert "timed out" in result.stderr

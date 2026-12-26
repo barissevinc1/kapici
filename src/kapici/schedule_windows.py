@@ -189,7 +189,10 @@ def query() -> Job | None:
         interval = root.findtext("t:Triggers/t:TimeTrigger/t:Repetition/t:Interval", None, _NS)
         if not isinstance(command, str) or interval is None:
             raise ValueError("incomplete task")
-        return Job(program=command, minutes=_minutes(interval))
+        switches = ("t:Settings/t:Enabled", "t:Triggers/t:TimeTrigger/t:Enabled")
+        # An element that is missing means true.
+        enabled = all(root.findtext(s, "true", _NS).strip().lower() != "false" for s in switches)
+        return Job(program=command, minutes=_minutes(interval), enabled=enabled)
     except (ET.ParseError, ValueError) as exc:
         raise ScheduleError(
             t("The Kapici task exists but could not be read. Run `kapici schedule install` again.")

@@ -1,5 +1,6 @@
 import io
 import ipaddress
+import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -172,10 +173,14 @@ def test_damaged_pages_exit_4(two: None) -> None:
 
 
 def test_folder_without_permission_exits_4(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(self: Path, **_: Any) -> bool:
+    real = Path.stat
+
+    def refuse(self: Path, **kwargs: Any) -> os.stat_result:
+        if self != store.default_db_path():
+            return real(self, **kwargs)
         raise PermissionError(13, "Permission denied")
 
-    monkeypatch.setattr(Path, "exists", refuse)
+    monkeypatch.setattr(Path, "stat", refuse)
     result = call("set", ONE, "TV")
     assert result.exit_code == 4
     assert "Error:" in result.output
