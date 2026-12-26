@@ -762,6 +762,16 @@ def notify_test() -> None:
     if cfg is None:
         typer.echo(t("Error: notifications are not set up. Run `kapici notify init`."), err=True)
         raise typer.Exit(code=6)
+    path = config.default_config_path()
+    if config.others_can_read(path):
+        typer.echo(
+            t(
+                "Warning: other users can read {path}, and with it your topic. "
+                "Run `chmod 600 {path}`.",
+                path=path,
+            ),
+            err=True,
+        )
     message = notify.Message(
         t("Kapici test"), t("If you can read this, Kapici notifications work."), "white_check_mark"
     )

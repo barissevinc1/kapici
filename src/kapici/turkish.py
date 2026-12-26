@@ -131,6 +131,7 @@ TURKISH: dict[str, str] = {
     "In the ntfy phone app, add a subscription with this server and topic.\nKeep the topic private: on a public server anyone who knows it can read your notifications.\nThen run `kapici notify test`.": "Telefondaki ntfy uygulamasında bu sunucu ve topic ile bir abonelik ekleyin.\nTopic'i gizli tutun: herkese açık bir sunucuda onu bilen herkes bildirimlerinizi okuyabilir.\nSonra `kapici notify test` çalıştırın.",
     "Send one test notification with the current settings.": "Geçerli ayarlarla bir deneme bildirimi gönderir.",
     "Error: notifications are not set up. Run `kapici notify init`.": "Hata: bildirimler kurulu değil. `kapici notify init` çalıştırın.",
+    "Warning: other users can read {path}, and with it your topic. Run `chmod 600 {path}`.": "Uyarı: başka kullanıcılar {path} dosyasını ve içindeki topic'i okuyabiliyor. `chmod 600 {path}` çalıştırın.",
     "Kapici test": "Kapıcı denemesi",
     "If you can read this, Kapici notifications work.": "Bunu okuyabiliyorsanız Kapıcı bildirimleri çalışıyor.",
     "Test notification sent to {server}/{topic}.": "Deneme bildirimi gönderildi: {server}/{topic}",

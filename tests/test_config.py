@@ -329,3 +329,8 @@ def test_language_does_not_disturb_notifications() -> None:
     created = config.init_notify_config()
     config.set_language("tr")
     assert config.load_notify_config() == created
+
+
+def test_topic_is_not_in_the_repr() -> None:
+    created = config.init_notify_config()
+    assert created.topic not in repr(created)
