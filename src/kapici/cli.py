@@ -57,10 +57,22 @@ from kapici.texts import mark, t
 
 texts.use(language.detect()[0])
 
+
+def _expand_path(value: Path | None) -> Path | None:
+    """Expand ~ and variables in a path on Windows, where the shell leaves them to the program.
+
+    Without this, --db "%LOCALAPPDATA%\\..." would quietly start a second, empty inventory.
+    """
+    if value is None or not system.is_windows() or os.path.lexists(value):
+        return value
+    return Path(os.path.expandvars(os.path.expanduser(value)))
+
+
 DbOption = Annotated[
     Path | None,
     typer.Option(
         "--db",
+        callback=_expand_path,
         help=(
             t(
                 "Inventory database. Default: ~/.local/share/kapici/kapici.db (Linux), "
@@ -137,8 +149,8 @@ class _Kapici(TyperGroup):
 
     def main(self, *args: Any, **kwargs: Any) -> Any:
         make_output_safe(sys.stdout, sys.stderr)
-        # On Windows, Typer would replace *, ?, ~, $X and %X% in a device name. PowerShell and cmd
-        # have done what the user wanted already, and no command takes a list of files.
+        # On Windows, Typer would replace *, ?, ~, $X and %X% in every argument, also in a device
+        # name. Only paths need that; see _expand_path.
         kwargs["windows_expand_args"] = False
         return super().main(*args, **kwargs)
 
@@ -191,6 +203,7 @@ app = typer.Typer(
     cls=_Kapici,
     help=t("Kapici: keeps an inventory of the devices on your own home network."),
     no_args_is_help=True,
+    pretty_exceptions_show_locals=False,  # they could show a topic or token
 )
 
 
@@ -443,6 +456,7 @@ def backup_command(
         Path | None,
         typer.Argument(
             metavar="DEST",
+            callback=_expand_path,
             help=t("A folder or a new file. Default: the backups folder next to the inventory."),
         ),
     ] = None,
@@ -480,7 +494,10 @@ def backup_command(
 @app.command("restore", help=t("Go back to a backup. The current inventory is saved first."))
 def restore_command(
     file: Annotated[
-        Path, typer.Argument(metavar="FILE", help=t("A file made by `kapici backup`."))
+        Path,
+        typer.Argument(
+            metavar="FILE", callback=_expand_path, help=t("A file made by `kapici backup`.")
+        ),
     ],
     yes: Annotated[
         bool, typer.Option("--yes", "-y", help=t("Do not ask for confirmation."))
@@ -593,7 +610,12 @@ def _summary_text(s: backup.Summary) -> str:
 @app.command("export", help=t("Write the device list to a CSV or JSON file."))
 def export_command(
     file: Annotated[
-        Path, typer.Argument(metavar="FILE", help=t("The file to write, ending in .csv or .json."))
+        Path,
+        typer.Argument(
+            metavar="FILE",
+            callback=_expand_path,
+            help=t("The file to write, ending in .csv or .json."),
+        ),
     ],
     separator: Annotated[
         str | None,
@@ -996,7 +1018,7 @@ def schedule_status() -> None:
         healthy = False
         typer.echo(
             t(
-                "Warning: scheduled scans are turned off, so nothing is scanned. "
+                "Warning: scheduled scans are turned off. "
                 "Run `kapici schedule install` to turn them on."
             )
         )
@@ -1032,7 +1054,8 @@ def schedule_status() -> None:
         typer.echo(
             t(
                 "Note: that is longer ago than expected. "
-                "This is normal if the computer was off or asleep."
+                "This is normal if the computer was off or asleep. "
+                "Otherwise run `kapici schedule install` again."
             )
         )
     success = _local(state.last_success) if state.last_success else t("never")

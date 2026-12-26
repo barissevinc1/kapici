@@ -55,8 +55,10 @@ plain text: `…` as `...`, curly quotes and dashes as straight ones. Everything
 today. Output that can hold the character does not change.
 
 **7. Arguments on Windows.** Typer expands `*`, `?`, `~`, `$X` and `%X%` in arguments. Kapici turns
-that off, on every system: the shell has already done what the user wanted, and a device name must
-stay as typed. No command takes a list of files, so nothing is lost.
+that off, because a device name must stay as typed. The Windows shells leave `~` and variables to
+the program, though, so on Windows Kapici expands them itself in paths: `--db` and the files of
+`backup`, `restore` and `export`. A path that exists as typed is used as it is. (The first version
+of this design left paths out; `--db "%LOCALAPPDATA%\..."` would have started an empty inventory.)
 
 **8. No endless wait for a temporary file.** Python's `tempfile` retries almost forever on Windows
 when a folder refuses new files, for example because of ransomware protection. `files.replace`

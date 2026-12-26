@@ -83,9 +83,9 @@ def backups_folder(db: Path) -> Path:
     return db.parent / "backups"
 
 
-def make_folder(folder: Path) -> None:
+def make_folder(folder: Path, *, parents: bool = False) -> None:
     try:
-        folder.mkdir(mode=0o700, exist_ok=True)
+        folder.mkdir(mode=0o700, parents=parents, exist_ok=True)
     except FileExistsError as exc:
         # Not passed on as it is: it would read as if the backup itself existed already.
         raise NotADirectoryError(
@@ -270,7 +270,7 @@ def replace_contents(conn: sqlite3.Connection, saved: Path, keep: Path) -> None:
 
 def put_in_place(saved: Path, path: Path) -> None:
     """Restore where there is no inventory; FileExistsError if one has appeared meanwhile."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    make_folder(path.parent, parents=True)
     files.write_new(path, lambda temporary: _fill(saved, temporary))
 
 

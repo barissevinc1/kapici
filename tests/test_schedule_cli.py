@@ -417,6 +417,7 @@ def test_status_turned_off(backend: Backend) -> None:
     result = _status(backend, False, NOW)
     assert result.exit_code == 7
     assert "turned off" in result.output
+    assert "nothing is scanned" not in result.output  # a disabled timer can still be active
     assert "`kapici schedule install`" in result.output
     assert "longer ago" not in result.output
 
@@ -431,6 +432,7 @@ def test_status_with_an_old_run(backend: Backend) -> None:
     result = _status(backend, True, datetime.now(UTC) - timedelta(days=7))
     assert result.exit_code == 0  # the computer may have been off
     assert "longer ago than expected" in result.output
+    assert "`kapici schedule install`" in result.output
 
 
 @pytest.mark.parametrize("ago", [timedelta(minutes=40), timedelta(hours=-3), None])

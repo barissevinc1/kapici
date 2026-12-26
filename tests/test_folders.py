@@ -93,3 +93,14 @@ def test_an_existing_backup_file_is_still_exit_2(inventory: Path, tmp_path: Path
     result = runner.invoke(app, ["backup", str(saved)])
     assert result.exit_code == 2
     assert "already exists" in result.output
+
+
+def test_a_file_in_the_way_of_the_data_folder(inventory: Path, tmp_path: Path) -> None:
+    saved = tmp_path / "saved.db"
+    assert runner.invoke(app, ["backup", str(saved)]).exit_code == 0
+    (tmp_path / "f").write_text("mine")
+    args = ["restore", "--yes", str(saved), "--db", str(tmp_path / "f" / "x.db")]
+    result = runner.invoke(app, args)
+    assert result.exit_code == 8, result.output
+    assert "is in the way" in " ".join(result.output.split())
+    assert (tmp_path / "f").read_text() == "mine"
