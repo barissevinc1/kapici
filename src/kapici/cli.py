@@ -144,6 +144,24 @@ def make_output_safe(*streams: TextIO) -> None:
             stream.reconfigure(encoding=encoding, errors="kapici")
 
 
+# Help texts that Typer adds to the options by itself.
+TYPER_OPTIONS = (
+    mark("Show this message and exit."),
+    mark("Install completion for the current shell."),
+    mark("Show completion for the current shell, to copy it or customize the installation."),
+)
+
+
+def _translate_options(command: Any) -> None:
+    """Translate the options that Typer adds to a command and to the commands below it."""
+    for option in (command.get_help_option(typer.Context(command)), *command.params):
+        text = getattr(option, "help", None)
+        if text in TYPER_OPTIONS:
+            option.help = t(text)
+    for child in getattr(command, "commands", {}).values():
+        _translate_options(child)
+
+
 class _Kapici(TyperGroup):
     """Prepares the output before anything is printed, also for --help and usage errors."""
 
@@ -152,6 +170,7 @@ class _Kapici(TyperGroup):
         # On Windows, Typer would replace *, ?, ~, $X and %X% in every argument, also in a device
         # name. Only paths need that; see _expand_path.
         kwargs["windows_expand_args"] = False
+        _translate_options(self)
         return super().main(*args, **kwargs)
 
 

@@ -84,6 +84,40 @@ def test_typer_headings_are_turkish() -> None:
     assert "Hata" in done.stderr.decode("utf-8")
 
 
+ALL_HELP = """
+import contextlib
+from kapici.cli import app
+import typer.main
+
+
+def show(command, path):
+    print("##", *path)
+    with contextlib.suppress(SystemExit):
+        app([*path, "--help"], prog_name="kapici")
+    for name, child in getattr(command, "commands", {}).items():
+        show(child, [*path, name])
+
+
+show(typer.main.get_command(app), [])
+"""
+
+
+@pytest.mark.parametrize("code", ["tr", "en"])
+def test_the_help_of_typer_itself_is_translated(code: str) -> None:
+    done = _python("-c", ALL_HELP, KAPICI_LANG=code, PYTHONUTF8="1")
+    assert done.returncode == 0, done.stderr
+    pages = done.stdout.decode("utf-8").split("##")[1:]
+    assert len(pages) > 15 and "Usage: kapici [OPTIONS]" in pages[0]
+    ours, others = "Bu mesajı gösterir ve çıkar.", "Show this message and exit."
+    if code == "en":
+        ours, others = others, ours
+    for page in pages:
+        assert ours in page
+        assert others not in page
+    assert ("Install completion" in pages[0]) is (code == "en")
+    assert ("Show completion" in pages[0]) is (code == "en")
+
+
 def test_help_to_a_narrow_encoding_does_not_crash() -> None:
     done = _python("-m", "kapici", "--help", KAPICI_LANG="tr", PYTHONIOENCODING="cp1252")
     assert done.returncode == 0, done.stderr
