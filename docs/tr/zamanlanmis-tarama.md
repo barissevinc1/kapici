@@ -24,7 +24,10 @@ Kapıcı her 15 dakikada bir tarar. 5 ile 1440 dakika arasında başka bir aral�
 
 ## Kontrol edin
 
-`kapici schedule status` (`sudo` olmadan) tarama aralığını, son çalışmayı, son başarılı taramayı ve uyarı gönderilip gönderilemeyeceğini gösterir. Çıkış kodu her şey yolundaysa 0'dır. Zamanlama kurulu değilse, başlayamıyorsa ya da üst üste üç kez başarısız olduysa 7'dir.
+`kapici schedule status` (`sudo` olmadan) tarama aralığını, son çalışmayı, son başarılı taramayı ve uyarı gönderilip gönderilemeyeceğini gösterir. Çıkış kodu her şey yolundaysa 0'dır. Zamanlama kurulu değilse, kapalıysa, başlayamıyorsa ya da üst üste üç kez başarısız olduysa 7'dir.
+
+- **"Zamanlanmış taramalar kapalı"**: Görevi ya da zamanlayıcıyı biri veya bir program devre dışı bırakmıştır. `kapici schedule install` (Linux'ta `sudo` ile) yeniden açar.
+- **"Beklenenden uzun süre önce"**: Son çalışmanın üzerinden üç aralıktan fazla zaman geçmiştir. Bilgisayar kapalı kaldıysa ya da uyuduysa bu normaldir. Sürekli açıktıysa `kapici schedule install` komutunu yeniden çalıştırın.
 
 Envanterin yanında `schedule.log` adlı kısa bir günlük tutulur. İçinde saatler, sonuçlar ve cihaz sayıları vardır, adres yoktur.
 

@@ -45,7 +45,7 @@ Sunucu `https://` kullanmalıdır. Kapıcı, `allow_http = true` ayarlanmadıkç
 
 Token isteyen bir sunucu kullanıyorsanız (ayrılmış topic'li ücretli ntfy.sh planı ya da kendi sunucunuz), token'ı Kapıcı'ya iki yoldan biriyle verin:
 
-- **`KAPICI_NTFY_TOKEN` ortam değişkeni.** Windows'ta önerilen yol budur, çünkü Kapıcı orada ayar dosyasını kimlerin okuyabildiğini denetleyemez.
+- **`KAPICI_NTFY_TOKEN` ortam değişkeni.** Windows'ta önerilen yol budur, çünkü Kapıcı orada ayar dosyasını kimlerin okuyabildiğini denetleyemez. `$env:KAPICI_NTFY_TOKEN = "..."` yalnızca o PowerShell penceresinde geçerlidir, zamanlanmış taramalar onu görmez. Onlar için Başlat menüsünden "Hesabınız için ortam değişkenlerini düzenleyin" penceresini açıp değişkeni oraya ekleyin, sonra oturumu kapatıp yeniden açın.
 - **Dosyada `token = "tk_..."`.** Linux'ta Kapıcı, başka kullanıcıların okuyabildiği bir dosyadaki token'ı kullanmayı reddeder; dosyaya `chmod 600` uygulayarak düzeltin.
 
 Kendi ntfy sunucunuzu çalıştırmak mesajların üçüncü tarafların makinelerinden geçmemesini sağlar. Bunun için sürekli açık bir bilgisayar ya da küçük bir bulut sunucusu gerekir. Sunucudaki ntfy sürümü 2.4.0 (Nisan 2023) veya daha yeni olmalıdır, çünkü eski sürümler Türkçe bildirim başlıklarını gösteremez. [ntfy belgelerinden](https://docs.ntfy.sh/config/) başlıca ayarlar:

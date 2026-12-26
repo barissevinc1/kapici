@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ## [Unreleased]
 
 ### Fixed
+- `kapici schedule status` says when the schedule is turned off (exit code 7) and when the last run is older than expected.
+- A data folder that cannot be read, or a file named `backups` in it, ends in a clear message instead of a Python traceback or "already exists".
+- On Windows, `*`, `?`, `~`, `$X` and `%X%` in device names stay as typed; redirected output shows `...` instead of `?` for `…`; and Kapici no longer hangs when a folder refuses new files.
+- The ntfy topic is hidden like the token if the settings end up in an error report. `kapici notify test` warns if other users can read the config file (Linux).
 - `--db` with the path of a folder, or of a file that is no inventory, no longer changes the permissions of that folder or file. On Linux a folder could not be opened any more afterwards.
 
 ### Added

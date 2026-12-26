@@ -24,7 +24,10 @@ Kapici scans every 15 minutes. Choose another interval, from 5 to 1440 minutes, 
 
 ## Check it
 
-`kapici schedule status` (without `sudo`) shows the interval, the last run, the last successful scan, and whether alerts are possible. The exit code is 0 when all is well and 7 when the schedule is missing, cannot start, or has failed three times in a row.
+`kapici schedule status` (without `sudo`) shows the interval, the last run, the last successful scan, and whether alerts are possible. The exit code is 0 when all is well and 7 when the schedule is missing, turned off, cannot start, or has failed three times in a row.
+
+- **"Scheduled scans are turned off"**: someone disabled the task or timer, or a program did. `kapici schedule install` (with `sudo` on Linux) turns it on again.
+- **"Longer ago than expected"**: the last run is more than three intervals ago. That is normal after the computer was off or asleep. If it was on all the time, run `kapici schedule install` again.
 
 A short log is kept next to the inventory, in `schedule.log`. It holds times, results and device counts, but no addresses.
 

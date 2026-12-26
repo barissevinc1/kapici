@@ -53,6 +53,8 @@ Her 15 dakikada bir kendiliğinden taramak için ilk taramanızdan sonra `kapici
 
 Envanteri `kapici backup` ile yedekleyin, `kapici restore DOSYA` ile yedeğe dönün, cihaz listesini `kapici export cihazlar.csv` ile tablo dosyasına yazın. Bkz. [docs/tr/yedekleme.md](docs/tr/yedekleme.md).
 
+Henüz iyi çalışmayan küçük durumlar [docs/tr/bilinen-sinirlar.md](docs/tr/bilinen-sinirlar.md) sayfasında.
+
 ### Dil
 
 Kapıcı, sisteminizin diline göre Türkçe veya İngilizce konuşur. Dili kendiniz seçmek için `kapici language tr` veya `kapici language en` çalıştırın; `kapici language auto` yeniden sistemin diline döner. Seçiminiz bildirimlerde ve zamanlanmış taramalarda da geçerlidir. Linux'ta `sudo` ile çalışan komutların ayarı ayrıdır: `sudo kapici language tr`.
