@@ -4,7 +4,27 @@
 
 Kapıcı, **kendi** ev ağınızdaki cihazları düzenli olarak tarar, bir envanter tutar ve daha önce görülmemiş bir cihaz bağlandığında sizi uyarır.
 
-> **Durum:** Geliştirme aşamasında. `kapici scan` ağındaki cihazları listeliyor ve envantere kaydediyor, yeni bir cihaz bağlandığında telefonunuza bildirim de gönderebiliyor ([docs/tr/bildirimler.md](docs/tr/bildirimler.md)). Bilgisayarınız açıkken kendi kendine de tarayabiliyor ([docs/tr/zamanlanmis-tarama.md](docs/tr/zamanlanmis-tarama.md)).
+## Kurulum
+
+Kapıcı Windows 10/11'de ve Linux'ta, Python 3.12 veya daha yenisiyle çalışır. Windows'ta Npcap de gerekir.
+
+```bash
+# Linux
+sudo python3 -m venv /opt/kapici
+sudo /opt/kapici/bin/pip install kapici
+sudo ln -s /opt/kapici/bin/kapici /usr/local/bin/kapici
+```
+
+Windows'ta kurmak, güncellemek ve kaldırmak için [docs/tr/kurulum.md](docs/tr/kurulum.md) sayfasını izleyin.
+
+## Özellikler
+
+- Ağınızdaki cihazları ARP ile bulur ve yerel bir envanterde saklar: MAC ve IP adresi, üretici, hostname, ilk ve son görülme
+- Yeni bir cihaz bağlandığında telefonunuza haber verir (ntfy ile [bildirimler](docs/tr/bildirimler.md))
+- Bilgisayarınız açıkken kendi kendine tarar ([zamanlanmış tarama](docs/tr/zamanlanmis-tarama.md))
+- Dizüstü bilgisayarınızı başka yere götürseniz bile yalnızca ev ağınızı tarar
+- Tanıdığınız cihazlara ad verir, [yedekler ve CSV/JSON olarak dışa aktarır](docs/tr/yedekleme.md)
+- Türkçe ve İngilizce konuşur
 
 ## Yalnızca kendi ağınızda kullanın
 
@@ -18,21 +38,21 @@ Ayrıntılar: [docs/tr/etik-kullanim.md](docs/tr/etik-kullanim.md).
 
 ## Kullanım
 
-Kapıcı Linux'ta ve Windows 10/11'de çalışır. Windows'ta önce [docs/tr/windows.md](docs/tr/windows.md) rehberini izleyin (Npcap gerekir). Aşağıdaki `sudo` komutları Linux içindir.
+Aşağıdaki `sudo` Linux içindir. Windows'ta `sudo` yazmayın ve `kapici` yerine `~\kapici\Scripts\kapici` kullanın; bkz. [docs/tr/windows.md](docs/tr/windows.md).
 
 ```bash
 # Yerel ağı otomatik bul ve tara
 sudo kapici scan
 
-# Ya da ağı kendin belirt
+# Ya da ağı kendiniz belirtin
 sudo kapici scan --network 192.168.1.0/24
 ```
 
 ARP taraması ham soket erişimi ister, bu yüzden `kapici scan` komutu `sudo` ile çalışır. Zamanlanmış taramalar root olarak çalışmaz: systemd servisinin yalnızca `CAP_NET_RAW` yetkisi vardır. Sistemdeki Python'a `setcap` uygulamaktan kaçın: bu, makinedeki her Python betiğine ham soket erişimi verir.
 
-Her tarama yerel bir envantere kaydedilir (`~/.local/share/kapici/kapici.db`, yalnızca senin okuyabileceğin izinlerle; `sudo` ile çalışınca root'un ev dizininde durur). Cihaz bulan ilk tarama başlangıç envanteri olur ve uyarı üretmez. Sonrasında `kapici scan` cihazları `YENİ`, `DÖNDÜ` (24 saatten uzun süre yoktu) veya `IP DEĞİŞTİ` olarak işaretler. Hiçbir şey kaydetmeden taramak için `--no-save`, Kapıcı'nın gördüğü tüm cihazları listelemek için `kapici devices` kullanılır. Tek tek görülme kayıtları 30 gün sonra silinir.
+Her tarama yerel bir envantere kaydedilir (`~/.local/share/kapici/kapici.db`, yalnızca sizin okuyabileceğiniz izinlerle; `sudo` ile çalışınca root'un ev dizininde durur). Cihaz bulan ilk tarama başlangıç envanteri olur ve uyarı üretmez. Sonrasında `kapici scan` cihazları `YENİ`, `DÖNDÜ` (24 saatten uzun süre yoktu) veya `IP DEĞİŞTİ` olarak işaretler. Hiçbir şey kaydetmeden taramak için `--no-save`, Kapıcı'nın gördüğü tüm cihazları listelemek için `kapici devices` kullanılır. Tek tek görülme kayıtları 30 gün sonra silinir.
 
-Kapıcı her cihaz için üreticiyi (Scapy ile gelen çevrimdışı OUI veritabanından) ve hostname'i de gösterir (ters DNS sorgusu, bilgisayarının zaten kullandığı DNS sunucusuna sorulur; `--no-resolve` ile kapatılır). Telefonlar ve dizüstü bilgisayarlar çoğu zaman rastgele "özel" MAC adresi kullanır: bunlar `(rastgele MAC)` olarak işaretlenir ve adres değiştiğinde aynı cihaz yeniden `YENİ` görünebilir.
+Kapıcı her cihaz için üreticiyi (Scapy ile gelen çevrimdışı OUI veritabanından) ve hostname'i de gösterir (ters DNS sorgusu, bilgisayarınızın zaten kullandığı DNS sunucusuna sorulur; `--no-resolve` ile kapatılır). Telefonlar ve dizüstü bilgisayarlar çoğu zaman rastgele "özel" MAC adresi kullanır: bunlar `(rastgele MAC)` olarak işaretlenir ve adres değiştiğinde aynı cihaz yeniden `YENİ` görünebilir.
 
 Listelerde tanıyabilmek için cihazlarınıza ad verin:
 
@@ -60,16 +80,6 @@ Henüz iyi çalışmayan küçük durumlar [docs/tr/bilinen-sinirlar.md](docs/tr
 Kapıcı, sisteminizin diline göre Türkçe veya İngilizce konuşur. Dili kendiniz seçmek için `kapici language tr` veya `kapici language en` çalıştırın; `kapici language auto` yeniden sistemin diline döner. Seçiminiz bildirimlerde ve zamanlanmış taramalarda da geçerlidir. Linux'ta `sudo` ile çalışan komutların ayarı ayrıdır: `sudo kapici language tr`.
 
 Tek bir çalıştırma için `KAPICI_LANG` ortam değişkenini `tr` veya `en` yapın. Bazı mesajlar Typer kitaplığından, Windows'tan veya SQLite'tan gelir ve çevrilmez. Zamanlanmış taramaların günlüğü her zaman İngilizcedir.
-
-## Planlanan özellikler (v0.1)
-
-- Yerel alt ağda ARP taraması
-- Cihaz envanteri (MAC, IP, üretici, ilk/son görülme) SQLite'ta
-- Yeni cihaz bağlanınca ntfy ile bildirim (hazır)
-- Windows ve Linux'ta zamanlanmış tarama (hazır)
-- Tanıdık cihazlara takma ad verme (hazır)
-- CSV/JSON dışa aktarma ve yedekleme (hazır)
-- İngilizce ve Türkçe arayüz (hazır)
 
 ## Geliştirme
 

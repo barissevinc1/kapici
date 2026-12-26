@@ -12,12 +12,12 @@ Kapıcı, bilgisayarınız açıkken kendi kendine tarama yapabilir. Bunun için
 
 ```powershell
 # Windows, normal bir PowerShell'de (yönetici olarak değil)
-.venv\Scripts\kapici schedule install
+~\kapici\Scripts\kapici schedule install
 ```
 
 ```bash
 # Linux, kendi hesabınızdan
-sudo .venv/bin/kapici schedule install
+sudo kapici schedule install
 ```
 
 Kapıcı her 15 dakikada bir tarar. 5 ile 1440 dakika arasında başka bir aralık seçmek için `--every` kullanın: `kapici schedule install --every 60`. Aralığı değiştirmek için komutu istediğiniz zaman yeniden çalıştırabilirsiniz.

@@ -12,12 +12,12 @@ Kapici can scan by itself while your computer is on. It uses the scheduler your 
 
 ```powershell
 # Windows, in a normal PowerShell (not as administrator)
-.venv\Scripts\kapici schedule install
+~\kapici\Scripts\kapici schedule install
 ```
 
 ```bash
 # Linux, from your own account
-sudo .venv/bin/kapici schedule install
+sudo kapici schedule install
 ```
 
 Kapici scans every 15 minutes. Choose another interval, from 5 to 1440 minutes, with `--every`: `kapici schedule install --every 60`. Run the command again at any time to change it.

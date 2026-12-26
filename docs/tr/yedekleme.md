@@ -2,7 +2,7 @@
 
 [English](../backups.md)
 
-Windows'ta sanal ortam etkin değilse aşağıdaki komutlarda `kapici` yerine `.venv\Scripts\kapici` yazın. Linux'ta taramayı `sudo` ile yapıyorsanız burada da `sudo` kullanın; zamanlanmış tarama kullanıyorsanız kendi hesabınızı kullanın. `sudo` ile yazılan dosyalar root'a ait olur.
+Windows'ta aşağıdaki komutlarda `kapici` yerine `~\kapici\Scripts\kapici` yazın (bkz. [kurulum.md](kurulum.md#windows)). Linux'ta taramayı `sudo` ile yapıyorsanız burada da `sudo` kullanın; zamanlanmış tarama kullanıyorsanız kendi hesabınızı kullanın. `sudo` ile yazılan dosyalar root'a ait olur.
 
 ## Yedek alın
 

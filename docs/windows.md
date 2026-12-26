@@ -19,12 +19,10 @@ Download the installer from [npcap.com](https://npcap.com/#download) and run it.
 
 ## 3. Install Kapici
 
-Open PowerShell in the folder where you cloned the repository:
+Follow [install.md](install.md#windows), then run your first scan:
 
 ```powershell
-py -m venv .venv
-.venv\Scripts\pip install -e .
-.venv\Scripts\kapici scan
+~\kapici\Scripts\kapici scan
 ```
 
 If Kapici says it needs Npcap, check step 2. If you chose admin-only mode, open PowerShell with **Run as administrator** and run the command again.
@@ -33,14 +31,14 @@ If Kapici says it needs Npcap, check step 2. If you chose admin-only mode, open 
 
 Antivirus and endpoint-protection software (Kaspersky, for example) may flag Kapici the first time it runs. Two things are behind this, and neither means Kapici is malware:
 
-- **An unknown program.** `kapici.exe` in `.venv\Scripts` is a small launcher that pip creates while installing. It is unsigned and unique to your computer, so reputation services have never seen it. Kaspersky, for example, puts it in a "Low Restricted" group with the reason "trust group cannot be determined". `python.exe` itself is signed by the Python Software Foundation and is normally trusted.
+- **An unknown program.** `kapici.exe` in `~\kapici\Scripts` is a small launcher that pip creates while installing. It is unsigned and unique to your computer, so reputation services have never seen it. Kaspersky, for example, puts it in a "Low Restricted" group with the reason "trust group cannot be determined". `python.exe` itself is signed by the Python Software Foundation and is normally trusted.
 - **Network scanning.** Kapici sends an ARP request to every address on your network, a few milliseconds apart. Some products recognise this pattern as a network scan.
 
 What we recommend:
 
 - If Kapici still works, leave the restriction in place. Kapici does not need the rights it takes away, and it keeps protecting you from other unknown programs. Do not move `kapici.exe` to a trusted group.
-- You can run Kapici through the signed Python instead of the launcher. It does exactly the same thing: `.venv\Scripts\python.exe -m kapici scan`.
-- If you must add an exception, keep it narrow: only `.venv\Scripts\python.exe` of this folder, and only for the detection you saw. Never exclude Python as a whole or an entire folder, because that hides every Python script from your security software.
+- You can run Kapici through the signed Python instead of the launcher. It does exactly the same thing: `~\kapici\Scripts\python.exe -m kapici scan`.
+- If you must add an exception, keep it narrow: only `~\kapici\Scripts\python.exe` of this folder, and only for the detection you saw. Never exclude Python as a whole or an entire folder, because that hides every Python script from your security software.
 - Before allowing anything, read the detection name. An informational "restricted group" or "network scan" event is what is described above. Anything else (a named threat in a file you did not expect) deserves a closer look before you allow it.
 
 ## Where your data lives
@@ -49,9 +47,9 @@ The inventory is stored in `%LOCALAPPDATA%\kapici\kapici.db`. This folder is ins
 
 ## Check the home-network lock
 
-1. At home, run `.venv\Scripts\kapici scan`. It should print `Home network saved: …, router …`. Check that the router address is your router's.
+1. At home, run `~\kapici\Scripts\kapici scan`. It should print `Home network saved: …, router …`. Check that the router address is your router's.
 2. Run it again: it should scan without warnings.
-3. `.venv\Scripts\kapici home` shows the recorded home network.
+3. `~\kapici\Scripts\kapici home` shows the recorded home network.
 4. Connect the laptop to your phone's hotspot and scan again. Kapici should stop with `Not on your home network` and list nothing.
 
 If you paste output anywhere, hide the MAC addresses first: they count as personal data.
@@ -61,7 +59,7 @@ If you paste output anywhere, hide the MAC addresses first: they count as person
 After your first scan at home, run this in a normal PowerShell:
 
 ```powershell
-.venv\Scripts\kapici schedule install
+~\kapici\Scripts\kapici schedule install
 ```
 
 Kapici then scans every 15 minutes while you are signed in, without opening a window. This needs Npcap **without** the "Administrators only" restriction (step 2). See [scheduled-scans.md](scheduled-scans.md).
