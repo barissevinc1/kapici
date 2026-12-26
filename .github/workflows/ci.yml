@@ -116,4 +116,4 @@ jobs:
           test "$(kapici version | tr -d '\r')" = "$expected"
           KAPICI_LANG=en kapici --help | grep "Show this message"
           KAPICI_LANG=tr kapici --help | grep "Bu mesaj"
-          KAPICI_LANG=en kapici devices | grep "The inventory is empty"
+          KAPICI_LANG=en kapici devices 2>&1 | grep "The inventory is empty"

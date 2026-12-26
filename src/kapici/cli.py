@@ -110,9 +110,12 @@ def _redirected_encoding() -> str | None:
     """
     if not system.is_windows() or {"PYTHONUTF8", "PYTHONIOENCODING"} & os.environ.keys():
         return None
+    page = _console_code_page()
+    if not page:  # no console
+        return None
     try:
-        return codecs.lookup(f"cp{_console_code_page()}").name
-    except LookupError:  # no console (0), or one that Python does not know
+        return codecs.lookup(f"cp{page}").name
+    except LookupError:  # one that Python does not know
         return None
 
 

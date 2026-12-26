@@ -58,9 +58,11 @@ print(json.dumps([
 
 
 def _python(*args: str, **env: str) -> "subprocess.CompletedProcess[bytes]":
+    # On GitHub, Typer would add colours even if nobody can see them.
+    inherited = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "FORCE_COLOR")}
     return subprocess.run(  # noqa: S603
         [sys.executable, *args],
-        env={**os.environ, "COLUMNS": "100", **env},
+        env={**inherited, "COLUMNS": "100", **env},
         capture_output=True,
         check=False,
     )
@@ -261,6 +263,13 @@ def test_unusable_code_page_is_ignored(
 ) -> None:
     monkeypatch.setattr(cli, "_console_code_page", lambda: number)
     assert _written(monkeypatch) == "ağ ı ş".encode("cp1254")
+
+
+def test_no_console_is_no_code_page(code_page: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Since Python 3.14, "cp0" is an encoding on Windows.
+    monkeypatch.setattr(cli, "_console_code_page", lambda: 0)
+    monkeypatch.setattr(cli.codecs, "lookup", lambda name: pytest.fail(f"looked up {name}"))
+    assert cli._redirected_encoding() is None
 
 
 @pytest.mark.parametrize("name", ["PYTHONUTF8", "PYTHONIOENCODING"])
