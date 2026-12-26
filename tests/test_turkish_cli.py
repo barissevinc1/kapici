@@ -59,7 +59,10 @@ print(json.dumps([
 
 def _python(*args: str, **env: str) -> "subprocess.CompletedProcess[bytes]":
     return subprocess.run(  # noqa: S603
-        [sys.executable, *args], env={**os.environ, **env}, capture_output=True, check=False
+        [sys.executable, *args],
+        env={**os.environ, "COLUMNS": "100", **env},
+        capture_output=True,
+        check=False,
     )
 
 

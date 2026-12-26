@@ -13,6 +13,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from kapici import config, files
 from kapici.schedule import ScheduleError
 from kapici.texts import t
 
@@ -60,6 +61,22 @@ def _write_new(path: Path, content: bytes) -> None:
         raise
 
 
+def _add_notifications(path: Path, settings: bytes) -> None:
+    """Add root's `[notify]` to a config without one, such as `kapici language` creates."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+        new = config.with_notify_from(text, settings.decode("utf-8-sig"))
+    except (OSError, UnicodeDecodeError):
+        return
+    if new is not None:
+        content = new.encode("utf-8")
+        files.replace(Path(os.path.realpath(path)), lambda temporary: _fill(temporary, content))
+
+
+def _fill(path: Path, content: bytes) -> None:
+    path.write_bytes(content)
+
+
 def _become(user: struct_passwd) -> None:
     if os.geteuid() != 0:
         return
@@ -74,18 +91,21 @@ def _become(user: struct_passwd) -> None:
 
 
 def copy_to_user(root_home: Path, user: struct_passwd) -> None:
-    """Copy the inventory, and the settings unless the user has some. Originals stay."""
+    """Copy the inventory and the settings; what the user has set already wins. Originals stay."""
     try:
         database = _snapshot(root_home / _DB)
-        config = (root_home / _CONFIG).read_bytes() if (root_home / _CONFIG).exists() else None
+        settings = (root_home / _CONFIG).read_bytes() if (root_home / _CONFIG).exists() else None
     except (OSError, sqlite3.Error) as exc:
         raise ScheduleError(t("Root's inventory could not be read.")) from exc
 
     home = Path(user.pw_dir)
 
     def write() -> None:
-        if config is not None and not os.path.lexists(home / _CONFIG):
-            _write_new(home / _CONFIG, config)
+        if settings is not None:
+            if os.path.lexists(home / _CONFIG):
+                _add_notifications(home / _CONFIG, settings)
+            else:
+                _write_new(home / _CONFIG, settings)
         path = home / _DB
         _check_unused(path)
         if os.path.lexists(path):

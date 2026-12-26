@@ -163,3 +163,13 @@ def test_other_commands_run_with_a_broken_config(monkeypatch: pytest.MonkeyPatch
         [sys.executable, "-m", "kapici", "devices"], env=env, capture_output=True, check=False
     )
     assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize("text", ["x = " + "9" * 5000, "x = " + "[" * 3000])
+def test_config_that_breaks_the_parser(text: str) -> None:
+    path = _write(text)
+    assert language.from_config() is None
+    result = _language("tr")
+    assert result.exit_code == 2
+    assert isinstance(result.exception, SystemExit)
+    assert path.read_text(encoding="utf-8") == text

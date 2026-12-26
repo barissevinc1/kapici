@@ -1,6 +1,7 @@
 import os
 import stat
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -172,3 +173,45 @@ def test_child_runs_as_target_user(homes: tuple[Path, Path]) -> None:
     handover.copy_to_user(root, pwd.struct_passwd(entry))
     for path in (user / DB, user / CONFIG, (user / DB).parent):
         assert path.stat().st_uid == nobody.pw_uid
+
+
+@not_root
+@pytest.mark.parametrize("mine", ['language = "tr"\n', '# benim\nlanguage = "tr"', ""])
+def test_notifications_are_added_to_a_config_without_them(
+    homes: tuple[Path, Path], mine: str
+) -> None:
+    # `kapici language tr` creates such a file before the first `schedule install`.
+    root, user = homes
+    (root / CONFIG).write_text('language = "en"\n[notify]\ntopic = "t"  # secret\n[other]\nx = 1\n')
+    (user / CONFIG).parent.mkdir(parents=True)
+    (user / CONFIG).write_text(mine)
+    handover.copy_to_user(root, me(user))
+    text = (user / CONFIG).read_text()
+    assert text.startswith(mine)
+    expected = {**tomllib.loads(mine), "notify": {"topic": "t"}}
+    assert tomllib.loads(text) == expected
+    assert "# secret" in text
+    assert stat.S_IMODE((user / CONFIG).stat().st_mode) == 0o600
+
+
+@not_root
+@pytest.mark.parametrize(
+    ("mine", "roots"),
+    [
+        ('[notify]\ntopic = "mine"\n', '[notify]\ntopic = "t"\n'),
+        ('language = "tr"\n', 'language = "en"\n'),
+        ('language = "tr"\n', "[notify"),
+        ('language = "tr"\n', 'notify = {topic = "t"}\n'),
+        ('language = "tr"\n', '[notify]\ntopic = """\n[x]\n"""\n'),
+    ],
+)
+def test_config_that_cannot_be_combined_is_kept(
+    homes: tuple[Path, Path], mine: str, roots: str
+) -> None:
+    root, user = homes
+    (root / CONFIG).write_text(roots)
+    (user / CONFIG).parent.mkdir(parents=True)
+    (user / CONFIG).write_text(mine)
+    handover.copy_to_user(root, me(user))
+    assert (user / CONFIG).read_text() == mine
+    assert (user / DB).exists()

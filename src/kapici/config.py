@@ -38,6 +38,7 @@ _LANGUAGE_LINE = re.compile(
     re.MULTILINE,
 )
 _SECTION = re.compile(r"^[ \t]*\[", re.MULTILINE)
+_NOTIFY = re.compile(r"^[ \t]*\[[ \t]*notify[ \t]*\]", re.MULTILINE)
 
 Detail = Literal["minimal", "full"]
 
@@ -76,7 +77,7 @@ def _read(path: Path) -> dict[str, Any] | None:
         return tomllib.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
         return None
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:  # also a huge number or very deep nesting
         raise ConfigError(t("{path} is not valid TOML: {error}", path=path, error=exc)) from exc
     except OSError as exc:
         raise ConfigError(t("Cannot read {path}: {error}", path=path, error=exc.strerror)) from exc
@@ -102,7 +103,7 @@ def set_language(value: str | None, path: Path | None = None) -> None:
     try:
         text = raw.decode("utf-8-sig")
         data = tomllib.loads(text)
-    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
+    except (ValueError, RecursionError) as exc:  # also a huge number or very deep nesting
         raise ConfigError(t("{path} is not valid TOML: {error}", path=path, error=exc)) from exc
     if data.get("language") == value:
         return
@@ -113,7 +114,7 @@ def set_language(value: str | None, path: Path | None = None) -> None:
     new = _with_language(text, value)
     try:
         safe = tomllib.loads(new) == expected
-    except tomllib.TOMLDecodeError:
+    except ValueError:
         safe = False
     if not safe:
         # For example a text over several lines that looks like the line or like a section.
@@ -140,6 +141,25 @@ def _with_language(text: str, value: str | None) -> str:
         return text if value is None else f'language = "{value}"{end}{text}'
     new = "" if value is None else f'{line["key"]}"{value}"{line["rest"]}'
     return text[: line.start()] + new + text[line.end() :]
+
+
+def with_notify_from(text: str, source: str) -> str | None:
+    """`text` plus the `[notify]` section of `source`, both the content of a config file.
+
+    None if `text` has such a section, `source` has none, or they cannot be combined safely.
+    """
+    try:
+        mine, other = tomllib.loads(text), tomllib.loads(source)
+        start = _NOTIFY.search(source)
+        if "notify" in mine or "notify" not in other or start is None:
+            return None
+        end = _SECTION.search(source, start.end())
+        section = source[start.start() : end.start() if end else len(source)]
+        gap = "\n" if not text or text.endswith("\n") else "\n\n"
+        new = text + gap + section
+        return new if tomllib.loads(new) == {**mine, "notify": other["notify"]} else None
+    except (ValueError, RecursionError):
+        return None
 
 
 def load_notify_config(
