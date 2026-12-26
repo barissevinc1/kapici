@@ -142,16 +142,19 @@ def _parse_ts(value: str) -> datetime:
 
 def open_db(path: Path) -> sqlite3.Connection:
     """Open (and create or upgrade) the inventory database at `path`."""
+    if path.is_dir():
+        raise IsADirectoryError(t("it is a folder, not a file"))
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not path.exists():
         # Create the file owner-only before SQLite writes anything into it.
         path.touch(mode=0o600)
-    os.chmod(path, 0o600)
 
     conn = sqlite3.connect(path)
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA user_version").fetchone()  # fails if this is no database
+        os.chmod(path, 0o600)  # only now: `path` can be a mistyped name of another file
         migrate(conn, path)
     except BaseException:
         conn.close()  # Windows cannot move or delete a file that is still open

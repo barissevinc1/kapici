@@ -291,3 +291,40 @@ def test_named_device_raises_the_same_events(conn: sqlite3.Connection) -> None:
     kinds = {mac: [e.type for e in waiting if e.mac == mac] for mac in (named, plain)}
     assert kinds == {named: ["back", "ip_changed"], plain: ["back", "ip_changed"]}
     assert {e.mac: e.alias for e in waiting} == {named: "TV", plain: None}
+
+
+def test_a_folder_is_refused_and_left_alone(tmp_path: Path) -> None:
+    folder = tmp_path / "photos"
+    folder.mkdir(mode=0o755)
+    (folder / "a.jpg").write_bytes(b"x")
+    before = folder.stat().st_mode
+    try:
+        with pytest.raises(IsADirectoryError, match="folder"):
+            store.open_db(folder)
+        assert folder.stat().st_mode == before
+    finally:
+        folder.chmod(0o755)
+    assert [p.name for p in folder.iterdir()] == ["a.jpg"]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX file modes; Windows relies on the profile ACLs"
+)
+def test_a_file_that_is_no_database_keeps_its_mode(tmp_path: Path) -> None:
+    other = tmp_path / "notes.txt"
+    other.write_text("not a database, " * 100)
+    other.chmod(0o644)
+    with pytest.raises(sqlite3.DatabaseError):
+        store.open_db(other)
+    assert stat.S_IMODE(other.stat().st_mode) == 0o644
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="POSIX file modes; Windows relies on the profile ACLs"
+)
+def test_a_readable_inventory_becomes_owner_only(tmp_path: Path) -> None:
+    path = tmp_path / "kapici.db"
+    store.open_db(path).close()
+    path.chmod(0o644)
+    store.open_db(path).close()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600

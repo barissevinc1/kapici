@@ -294,3 +294,23 @@ def test_missing_permission_in_turkish(
     result = runner.invoke(app, ["scan", "-n", "192.168.1.0/24"])
     assert result.exit_code == 3
     assert expected in result.output
+
+
+@pytest.mark.parametrize(
+    "args", [["devices"], ["backup"], ["home"], ["name", "remove", "x"], ["export", "x.csv"]]
+)
+def test_db_option_with_a_folder(args: list[str], tmp_path: Path) -> None:
+    folder = tmp_path / "photos"
+    folder.mkdir(mode=0o755)
+    before = folder.stat().st_mode
+    try:
+        result = runner.invoke(app, [*args, "--db", str(folder)])
+        assert result.exit_code == 4
+        assert "it is a folder, not a file" in " ".join(result.output.split())
+        assert folder.stat().st_mode == before
+        texts.use("tr")
+        result = runner.invoke(app, [*args, "--db", str(folder)])
+        assert "bu bir klasör, dosya değil" in " ".join(result.output.split())
+    finally:
+        folder.chmod(0o755)
+    assert list(folder.iterdir()) == []

@@ -254,6 +254,7 @@ TURKISH: dict[str, str] = {
     "Windows refused to remove the task. {reason}": "Windows görevi kaldırmayı reddetti. {reason}",
     # store.py
     "Database schema v{found} is newer than this Kapici (v{known}). Upgrade Kapici or restore a backup.": "Veritabanı şeması (v{found}) bu Kapıcı sürümünden (v{known}) daha yeni. Kapıcı'yı güncelleyin veya bir yedeği geri yükleyin.",
+    "it is a folder, not a file": "bu bir klasör, dosya değil",
     "Could not record the scan.": "Tarama kaydedilemedi.",
     # notify.py
     "New device on your network": "Ağınızda yeni cihaz",

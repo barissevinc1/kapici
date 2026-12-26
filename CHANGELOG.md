@@ -4,6 +4,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- `--db` with the path of a folder, or of a file that is no inventory, no longer changes the permissions of that folder or file. On Linux a folder could not be opened any more afterwards.
+
 ### Added
 - Turkish interface: messages, help, questions and notifications. **On a Turkish system Kapici now speaks Turkish; `kapici language en` goes back to English.** `KAPICI_LANG` sets the language of a single run.
 - `kapici backup` saves the inventory, also while a scan is running. `kapici restore` checks a backup, saves the current inventory and goes back. Notification settings are not part of a backup.
