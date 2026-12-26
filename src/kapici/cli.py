@@ -104,6 +104,20 @@ def _redirected_encoding() -> str | None:
         return None
 
 
+_PLAIN = {"…": "...", "‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"}
+
+
+def _plain(error: UnicodeError) -> tuple[str, int]:
+    """For characters the output cannot hold: the nearest plain text, or a question mark."""
+    if not isinstance(error, UnicodeEncodeError):
+        raise error
+    missing = error.object[error.start : error.end]
+    return "".join(_PLAIN.get(character, "?") for character in missing), error.end
+
+
+codecs.register_error("kapici", _plain)
+
+
 def make_output_safe(*streams: TextIO) -> None:
     """Replace characters a stream cannot encode instead of crashing.
 
@@ -115,7 +129,7 @@ def make_output_safe(*streams: TextIO) -> None:
             encoding = None
             if stream in (sys.__stdout__, sys.__stderr__) and not stream.isatty():
                 encoding = _redirected_encoding()
-            stream.reconfigure(encoding=encoding, errors="replace")
+            stream.reconfigure(encoding=encoding, errors="kapici")
 
 
 class _Kapici(TyperGroup):
@@ -123,6 +137,9 @@ class _Kapici(TyperGroup):
 
     def main(self, *args: Any, **kwargs: Any) -> Any:
         make_output_safe(sys.stdout, sys.stderr)
+        # On Windows, Typer would replace *, ?, ~, $X and %X% in a device name. PowerShell and cmd
+        # have done what the user wanted already, and no command takes a list of files.
+        kwargs["windows_expand_args"] = False
         return super().main(*args, **kwargs)
 
 

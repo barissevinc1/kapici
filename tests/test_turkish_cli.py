@@ -314,3 +314,37 @@ def test_db_option_with_a_folder(args: list[str], tmp_path: Path) -> None:
     finally:
         folder.chmod(0o755)
     assert list(folder.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("encoding", "expected"),
+    [("cp857", "ağ... 'a' \"b\" - - ?"), ("cp437", "a?... 'a' \"b\" - - ?"), ("utf-8", None)],
+)
+def test_missing_characters_become_plain_text(encoding: str, expected: str | None) -> None:
+    text = "ağ… ‘a’ “b” – — ☃"
+    raw = io.BytesIO()
+    stream = io.TextIOWrapper(raw, encoding=encoding, newline="\n")
+    cli.make_output_safe(stream)
+    stream.write(text)
+    stream.flush()
+    assert raw.getvalue().decode(encoding) == (expected or text)
+
+
+def test_arguments_reach_typer_unexpanded(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(cli.TyperGroup, "main", lambda self, *a, **k: seen.update(k))
+    app(["version"])
+    assert seen["windows_expand_args"] is False
+
+
+@pytest.mark.parametrize("name", ["TV *", "%PATH%", "$HOME", "~", "?.db"])
+def test_a_name_is_stored_as_typed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    # A real process: on Windows, Typer would expand the arguments itself.
+    _scan(monkeypatch, ONE)
+    for other in ("TV 1", "TV 2", "a.db"):
+        (tmp_path / other).write_text("")
+    done = _python("-m", "kapici", "name", "set", "192.168.1.5", name, PYTHONUTF8="1")
+    assert done.returncode == 0, done.stderr
+    assert f"Named: {name}" in done.stdout.decode("utf-8")
