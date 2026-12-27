@@ -78,6 +78,20 @@ def _commands(path: Path) -> list[str]:
     return [line for line in lines if not line.startswith("#")]
 
 
+@pytest.mark.parametrize("name", ["install.md", "tr/kurulum.md"])
+def test_deleting_is_a_step_of_its_own(name: str) -> None:
+    # Pasted as one block, the deletion would run even if the step before it failed.
+    blocks = [
+        b for b in FENCE.findall(_read(ROOT / "docs" / name)) if "/kapici" in b or "\\kapici" in b
+    ]
+    deleting = [b for b in blocks if "Remove-Item" in b or "sudo rm" in b]
+    assert len(deleting) == 2
+    for block in deleting:
+        assert "schedule" not in block
+        # A clone has no pyvenv.cfg in its top folder.
+        assert "Remove-Item" not in block or 'if (Test-Path "$HOME\\kapici\\pyvenv.cfg")' in block
+
+
 def test_the_install_guides_have_the_same_commands() -> None:
     commands = _commands(ROOT / "docs" / "install.md")
     assert commands == _commands(ROOT / "docs" / "tr" / "kurulum.md")

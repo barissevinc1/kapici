@@ -66,6 +66,15 @@ def test_an_empty_section_is_refused() -> None:
     assert release.problems("v0.1.0", "0.1.0", LOG.replace("### Added\n- One.\n", ""))
 
 
+def test_headings_alone_are_an_empty_section() -> None:
+    assert release.problems("v0.1.0", "0.1.0", LOG.replace("- One.\n", "\n### Fixed\n"))
+
+
+def test_forgotten_unreleased_entries_are_refused() -> None:
+    log = LOG.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n- Two.\n")
+    assert release.problems("v0.1.0", "0.1.0", log)
+
+
 def test_a_missing_section_is_refused() -> None:
     assert release.problems("v0.2.0", "0.2.0", LOG)
 

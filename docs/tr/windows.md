@@ -6,7 +6,7 @@ Kapıcı Windows 10 ve 11'de çalışır. ARP isteklerini, Nmap ve Wireshark'ın
 
 ## 1. Python'u kurun
 
-[python.org](https://www.python.org/downloads/windows/) adresinden Python 3.12 veya daha yenisini kurun. Kurulumun ilk ekranında **Add python.exe to PATH** kutusunu işaretleyin.
+[python.org](https://www.python.org/downloads/windows/) adresinden Python 3.12 veya daha yenisini kurun. Sonra PowerShell'i açıp `py --version` çalıştırın: 3.12 veya daha büyük bir sürüm göstermeli.
 
 ## 2. Npcap'i kurun
 

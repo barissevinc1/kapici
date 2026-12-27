@@ -6,7 +6,7 @@ Kapici runs on Windows 10 and 11. It sends ARP requests through **Npcap**, the p
 
 ## 1. Install Python
 
-Install Python 3.12 or newer from [python.org](https://www.python.org/downloads/windows/). On the first screen of the installer, tick **Add python.exe to PATH**.
+Install Python 3.12 or newer from [python.org](https://www.python.org/downloads/windows/). Then open PowerShell and run `py --version`: it should show 3.12 or a higher number.
 
 ## 2. Install Npcap
 

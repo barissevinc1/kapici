@@ -120,6 +120,25 @@ def test_the_help_of_typer_itself_is_translated(code: str) -> None:
     assert ("Show completion" in pages[0]) is (code == "en")
 
 
+@pytest.mark.parametrize("code", ["tr", "en"])
+@pytest.mark.parametrize("command", ["version", "--help"])
+def test_a_changed_typer_breaks_no_command(code: str, command: str) -> None:
+    script = (
+        "from kapici import cli\n"
+        "def fail(self, ctx): raise AttributeError('gone')\n"
+        "cli.typer.main.get_command(cli.app)  # as before\n"
+        "translate = cli._translate_options\n"
+        "class Changed:\n"
+        "    params = ()\n"
+        "    get_help_option = fail\n"
+        "cli._translate_options = lambda command: translate(Changed())\n"
+        f"cli.app([{command!r}], prog_name='kapici')\n"
+    )
+    done = _python("-c", script, KAPICI_LANG=code, PYTHONUTF8="1")
+    assert done.returncode == 0, done.stderr
+    assert b"kapici" in done.stdout
+
+
 def test_help_to_a_narrow_encoding_does_not_crash() -> None:
     done = _python("-m", "kapici", "--help", KAPICI_LANG="tr", PYTHONIOENCODING="cp1252")
     assert done.returncode == 0, done.stderr

@@ -173,7 +173,10 @@ class _Kapici(TyperGroup):
         # On Windows, Typer would replace *, ?, ~, $X and %X% in every argument, also in a device
         # name. Only paths need that; see _expand_path.
         kwargs["windows_expand_args"] = False
-        _translate_options(self)
+        if texts.current() == "tr":
+            # Typer may change; an English line is better than a command that fails.
+            with contextlib.suppress(Exception):
+                _translate_options(self)
         return super().main(*args, **kwargs)
 
 

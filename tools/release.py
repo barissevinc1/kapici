@@ -35,6 +35,10 @@ def _is_date(text: str) -> bool:
     return True
 
 
+def _has_entries(text: str) -> bool:
+    return any(line.strip() and not line.startswith("#") for line in text.splitlines())
+
+
 def problems(tag: str, version: str, changelog: str) -> list[str]:
     """Why this tag must not be released; empty if all is well."""
     found = []
@@ -46,8 +50,11 @@ def problems(tag: str, version: str, changelog: str) -> list[str]:
     else:
         if not _is_date(section[0]):
             found.append(f"the changelog section for {version} has no release date")
-        if not section[1]:
+        if not _has_entries(section[1]):
             found.append(f"the changelog section for {version} is empty")
+    unreleased = _section("Unreleased", changelog)
+    if unreleased and _has_entries(unreleased[1]):
+        found.append("the changelog still has entries under Unreleased")
     return found
 
 

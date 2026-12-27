@@ -35,6 +35,14 @@ PowerShell betik çalıştırmayı reddederse tam yolu kullanmaya devam edin. Ka
 
 ## Linux
 
+Önce Python sürümüne bakın. 3.12 veya daha yüksek olmalı; sisteminiz daha eskiyse dağıtımınızın yeni bir sürümünü kullanın:
+
+```bash
+python3 --version
+```
+
+Sonra Kapıcı'yı kurun:
+
 ```bash
 sudo python3 -m venv /opt/kapici
 sudo /opt/kapici/bin/pip install kapici
@@ -44,6 +52,7 @@ sudo kapici version
 
 - Debian ve Ubuntu önce `sudo apt install python3-venv` isteyebilir.
 - `sudo kapici` bulunamazsa sisteminiz `sudo` ile `/usr/local/bin` klasörüne bakmıyordur. Onun yerine `sudo /opt/kapici/bin/kapici` yazın.
+- `kapici` yalnızca `sudo` ile çalışıyorsa sisteminiz klasörleri başkalarının okuyamayacağı şekilde oluşturuyordur. `sudo chmod -R a+rX /opt/kapici` çalıştırın.
 - Klasör bilerek root'a aittir. Taramalar `sudo` ile çalışır; program ev klasörünüzde olsaydı, sizin adınıza çalışan herhangi bir program root olarak çalışacak kodu değiştirebilirdi.
 
 ## İlk tarama
@@ -80,21 +89,31 @@ sudo /opt/kapici/bin/pip install --upgrade kapici
 
 Envanter, ayarlar ve zamanlama yerinde kalır. Yenilikler [değişiklik listesinde](../../CHANGELOG.md) yazar (İngilizce).
 
-Kapıcı'yı kurarken kullandığınız Python sürümünü kaldırır ya da değiştirirseniz Kapıcı çalışmaz olur. Program klasörünü aşağıdaki gibi silin, Kapıcı'yı yeniden kurun ve `kapici schedule install` komutunu yeniden çalıştırın. Verileriniz o klasörde değildir.
+Kapıcı'yı kurarken kullandığınız Python sürümünü kaldırır ya da değiştirirseniz Kapıcı çalışmaz olur. Program klasörünü aşağıdaki gibi silin, Kapıcı'yı yeniden kurun ve `kapici schedule install` komutunu yeniden çalıştırın (`--every` için [aşağıdaki](#kaynak-kodun-kopyasından-geçiş) nota bakın). Verileriniz o klasörde değildir.
 
 ## Kaldırın
 
-Önce zamanlanmış taramaları kapatın, sonra programı silin. Windows'ta, sileceğiniz klasörün kaynak kodun bir kopyası değil, Kapıcı'yı kurduğunuz klasör olduğunu kontrol edin:
+Önce zamanlanmış taramaları kapatın. Windows'ta:
 
 ```powershell
 ~\kapici\Scripts\kapici schedule remove
-Remove-Item -Recurse "$HOME\kapici"
 ```
 
 Linux'ta:
 
 ```bash
 sudo kapici schedule remove
+```
+
+**Yalnızca zamanlanmış taramaların kaldırıldığını ya da kurulu olmadığını söylerse devam edin.** Sonra programı silin. Windows'ta Kapıcı'yı kurduğunuz klasörü yazın. Komut, klasörü yalnızca bir sanal ortamsa siler; kaynak kodun bir kopyasına dokunmaz:
+
+```powershell
+if (Test-Path "$HOME\kapici\pyvenv.cfg") { Remove-Item -Recurse "$HOME\kapici" }
+```
+
+Linux'ta:
+
+```bash
 sudo rm /usr/local/bin/kapici
 sudo rm -r /opt/kapici
 ```
@@ -102,8 +121,10 @@ sudo rm -r /opt/kapici
 Geri dönerseniz diye envanteriniz ve ayarlarınız yerinde kalır. **Onları da silmek için** şu klasörleri kendiniz kaldırın. Bu, cihaz listesini, adları ve yanındaki yedekleri siler ve geri alınamaz:
 
 - Windows: `%LOCALAPPDATA%\kapici` ve `%APPDATA%\kapici`
-- Linux: `~/.local/share/kapici` ve `~/.config/kapici`; `sudo` ile tarama yaptıysanız `/root` altındaki aynı klasörler de
+- Linux: `~/.local/share/kapici` ve `~/.config/kapici`; `sudo` ile tarama yaptıysanız `/root` altındaki aynı klasörler de; ayrıca zamanlanmış taramaların önbelleği `/var/cache/kapici`
 
 ## Kaynak kodun kopyasından geçiş
 
-Kapıcı'yı şimdiye kadar deponun bir kopyasından çalıştırdıysanız yukarıdaki gibi, **farklı** bir klasöre kurun. Envanterinizi ve ayarlarınızı kendisi bulur. Ardından yeni yerinden `kapici schedule install` çalıştırın: bunu yapana kadar zamanlama eski kopyayı başlatır. Eski klasörü silmeden önce `kapici schedule status` ile kontrol edin.
+Kapıcı'yı şimdiye kadar deponun bir kopyasından çalıştırdıysanız yukarıdaki gibi, **farklı** bir klasöre kurun. Envanterinizi ve ayarlarınızı kendisi bulur. Ardından yeni yerinden `kapici schedule install` çalıştırın (Linux'ta `sudo` ile): bunu yapana kadar zamanlama eski kopyayı başlatır. Başka bir aralık seçtiyseniz onu yeniden yazın, örneğin `--every 60`; yazmazsanız Kapıcı 15 dakikada bir tarar.
+
+Eski klasörü silmeden önce `kapici schedule status` çalıştırın (`sudo` olmadan). `Uyarı: taramalar başka bir Kapıcı kurulumunu kullanıyor` dememeli.

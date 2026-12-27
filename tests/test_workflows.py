@@ -74,6 +74,20 @@ def test_the_upload_waits_for_approval_and_does_nothing_else() -> None:
     assert used == ["actions/download-artifact", "pypa/gh-action-pypi-publish"]
 
 
+def test_a_tag_needs_the_approval_rule() -> None:
+    # GitHub creates a missing environment without any protection.
+    job = _jobs(RELEASE)["check"]
+    assert "environments/pypi" in job
+    assert "required_reviewers" in job
+    assert "continue-on-error" not in RELEASE.read_text(encoding="utf-8")
+
+
+def test_the_package_contents_are_checked() -> None:
+    job = _jobs(FOLDER / "ci.yml")["build"]
+    for name in ("superpowers", "github", "devcontainer", "tools"):
+        assert name in job
+
+
 def test_order_of_the_jobs() -> None:
     jobs = _jobs(RELEASE)
     needs = {name: re.findall(r"^    needs: (.*)$", job, re.M) for name, job in jobs.items()}

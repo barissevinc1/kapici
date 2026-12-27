@@ -12,6 +12,9 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # to look at the environment
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,6 +32,22 @@ jobs:
         run: |
           python tools/release.py check "$TAG"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # GitHub creates a missing environment without protection: never rely on its name alone.
+      - name: Check that the upload waits for approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/pypi" \
+            --jq '[.protection_rules[].type] | join(" ")' || true)"
+          echo "Rules of the environment pypi: $rules"
+          case " $rules " in
+            *" required_reviewers "*) ;;
+            *)
+              echo "The environment pypi does not ask for approval."
+              # A trial publishes nothing, so there it is only a note.
+              test "$GITHUB_EVENT_NAME" = workflow_dispatch
+              ;;
+          esac
 
   package:
     needs: check
