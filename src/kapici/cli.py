@@ -110,9 +110,12 @@ def _redirected_encoding() -> str | None:
     """
     if not system.is_windows() or {"PYTHONUTF8", "PYTHONIOENCODING"} & os.environ.keys():
         return None
+    page = _console_code_page()
+    if not page:  # no console
+        return None
     try:
-        return codecs.lookup(f"cp{_console_code_page()}").name
-    except LookupError:  # no console (0), or one that Python does not know
+        return codecs.lookup(f"cp{page}").name
+    except LookupError:  # one that Python does not know
         return None
 
 
@@ -144,6 +147,24 @@ def make_output_safe(*streams: TextIO) -> None:
             stream.reconfigure(encoding=encoding, errors="kapici")
 
 
+# Help texts that Typer adds to the options by itself.
+TYPER_OPTIONS = (
+    mark("Show this message and exit."),
+    mark("Install completion for the current shell."),
+    mark("Show completion for the current shell, to copy it or customize the installation."),
+)
+
+
+def _translate_options(command: Any) -> None:
+    """Translate the options that Typer adds to a command and to the commands below it."""
+    for option in (command.get_help_option(typer.Context(command)), *command.params):
+        text = getattr(option, "help", None)
+        if text in TYPER_OPTIONS:
+            option.help = t(text)
+    for child in getattr(command, "commands", {}).values():
+        _translate_options(child)
+
+
 class _Kapici(TyperGroup):
     """Prepares the output before anything is printed, also for --help and usage errors."""
 
@@ -152,6 +173,10 @@ class _Kapici(TyperGroup):
         # On Windows, Typer would replace *, ?, ~, $X and %X% in every argument, also in a device
         # name. Only paths need that; see _expand_path.
         kwargs["windows_expand_args"] = False
+        if texts.current() == "tr":
+            # Typer may change; an English line is better than a command that fails.
+            with contextlib.suppress(Exception):
+                _translate_options(self)
         return super().main(*args, **kwargs)
 
 

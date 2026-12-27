@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # release.yml runs the same checks
 
 # Least privilege: CI only reads the code.
 permissions:
@@ -13,9 +14,10 @@ jobs:
   test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
     steps:
       # Actions are pinned to commit SHAs; Dependabot keeps them up to date.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,3 +38,89 @@ jobs:
         run: pytest
       - name: Real scheduler
         run: pytest -m real_scheduler
+
+  # The oldest libraries that pyproject.toml allows.
+  lowest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the lowest versions
+        run: |
+          python tools/release.py lowest > "$RUNNER_TEMP/lowest.txt"
+          cat "$RUNNER_TEMP/lowest.txt"
+          pip install -e ".[dev]" -r "$RUNNER_TEMP/lowest.txt"
+      - name: Tests
+        run: pytest
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build
+        run: |
+          pip install build twine
+          python -m build
+      - name: Check the package page
+        run: twine check --strict dist/*
+      - name: Check that internal files stay out
+        run: |
+          tar tzf dist/*.tar.gz > "$RUNNER_TEMP/files.txt"
+          grep -q "/src/kapici/cli.py$" "$RUNNER_TEMP/files.txt"
+          if grep -E "superpowers|/\.github/|/\.devcontainer/|/tools/" "$RUNNER_TEMP/files.txt"; then
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # Install the package as docs/install.md says, without the source code.
+  install:
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.12", "3.15"]
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Install on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo "$(command -v python)" -m venv /opt/kapici
+          sudo /opt/kapici/bin/pip install dist/*.whl
+          sudo ln -s /opt/kapici/bin/kapici /usr/local/bin/kapici
+          sudo kapici version
+      - name: Install on Windows
+        if: runner.os == 'Windows'
+        run: |
+          python -m venv "$HOME\kapici"
+          ~\kapici\Scripts\pip install (Get-Item dist\*.whl)
+          ~\kapici\Scripts\kapici version
+          "$HOME\kapici\Scripts" >> $env:GITHUB_PATH
+      - name: Try it
+        shell: bash
+        run: |
+          expected="kapici $(basename dist/*.whl | cut -d- -f2)"
+          test "$(kapici version | tr -d '\r')" = "$expected"
+          KAPICI_LANG=en kapici --help | grep "Show this message"
+          KAPICI_LANG=tr kapici --help | grep "Bu mesaj"
+          KAPICI_LANG=en kapici devices 2>&1 | grep "The inventory is empty"

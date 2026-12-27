@@ -2,7 +2,7 @@
 
 [Türkçe](tr/yedekleme.md)
 
-On Windows, write `.venv\Scripts\kapici` instead of `kapici` in the commands below, unless the virtual environment is active. On Linux, use `sudo` if you scan with `sudo`; if you use scheduled scans, use your own account. Files written with `sudo` belong to root.
+On Windows, write `~\kapici\Scripts\kapici` instead of `kapici` in the commands below (see [install.md](install.md#windows)). On Linux, use `sudo` if you scan with `sudo`; if you use scheduled scans, use your own account. Files written with `sudo` belong to root.
 
 ## Make a backup
 

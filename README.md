@@ -1,10 +1,30 @@
 # Kapici
 
-**English** | [Türkçe](README.tr.md)
+**English** | [Türkçe](https://github.com/barissevinc1/kapici/blob/main/README.tr.md)
 
 Kapici (from Turkish *kapıcı*, "doorkeeper") scans **your own** home network on a schedule, keeps an inventory of the devices it sees, and alerts you when a device it has never seen before joins.
 
-> **Status:** early development. `kapici scan` lists the devices on your network and records them in an inventory, and it can send a push notification when a new device joins (see [docs/notifications.md](docs/notifications.md)). It can also scan by itself while your computer is on (see [docs/scheduled-scans.md](docs/scheduled-scans.md)).
+## Install
+
+Kapici runs on Windows 10/11 and Linux, with Python 3.12 or newer. On Windows it also needs Npcap.
+
+```bash
+# Linux
+sudo python3 -m venv /opt/kapici
+sudo /opt/kapici/bin/pip install kapici
+sudo ln -s /opt/kapici/bin/kapici /usr/local/bin/kapici
+```
+
+For Windows, and for updating and removing Kapici, follow [docs/install.md](https://github.com/barissevinc1/kapici/blob/main/docs/install.md).
+
+## Features
+
+- Finds the devices on your network with ARP, and remembers them in a local inventory: MAC and IP address, manufacturer, hostname, first and last seen
+- Tells you on your phone when a new device joins ([notifications](https://github.com/barissevinc1/kapici/blob/main/docs/notifications.md) through ntfy)
+- Scans by itself while your computer is on ([scheduled scans](https://github.com/barissevinc1/kapici/blob/main/docs/scheduled-scans.md))
+- Scans only your home network, even if you take your laptop elsewhere
+- Names for the devices you know, [backups and CSV/JSON export](https://github.com/barissevinc1/kapici/blob/main/docs/backups.md)
+- Speaks English and Turkish
 
 ## Use it only on your own network
 
@@ -14,11 +34,11 @@ Kapici is meant only for networks you own or have explicit permission to scan. S
 - Only ARP is used: no port scanning, no traffic sniffing, no interfering with devices.
 - Data stays on your machine, unless you turn on notifications: those send the IP address and manufacturer of new devices to the ntfy server you choose. There is no telemetry.
 
-See [docs/ethical-use.md](docs/ethical-use.md).
+See [docs/ethical-use.md](https://github.com/barissevinc1/kapici/blob/main/docs/ethical-use.md).
 
 ## Usage
 
-Kapici runs on Linux and Windows 10/11. On Windows, follow [docs/windows.md](docs/windows.md) first (it needs Npcap). The `sudo` commands below are for Linux.
+The `sudo` below is for Linux. On Windows, leave it out and write `~\kapici\Scripts\kapici` instead of `kapici`; see [docs/windows.md](https://github.com/barissevinc1/kapici/blob/main/docs/windows.md).
 
 ```bash
 # Detect the local network automatically and scan it
@@ -47,29 +67,19 @@ Kapici refuses public networks and anything larger than a /24 (use `--allow-larg
 
 Kapici is also locked to your home network. The first saved scan records the network and your router's IP and MAC address. After that, Kapici scans nothing when it is on a different network (a café, an office): it stops with a message and exit code 5. This matters on a laptop, where a scheduled scan would otherwise sweep whatever network you are on. `kapici home` shows the recorded home network. If you replace your router, run `kapici home forget` and scan again; your device inventory is kept.
 
-To get a push notification on your phone when a new device joins, run `kapici notify init` and follow [docs/notifications.md](docs/notifications.md).
+To get a push notification on your phone when a new device joins, run `kapici notify init` and follow [docs/notifications.md](https://github.com/barissevinc1/kapici/blob/main/docs/notifications.md).
 
-To scan every 15 minutes without thinking about it, run `kapici schedule install` (with `sudo` on Linux) after your first scan. See [docs/scheduled-scans.md](docs/scheduled-scans.md).
+To scan every 15 minutes without thinking about it, run `kapici schedule install` (with `sudo` on Linux) after your first scan. See [docs/scheduled-scans.md](https://github.com/barissevinc1/kapici/blob/main/docs/scheduled-scans.md).
 
-Save the inventory with `kapici backup`, go back with `kapici restore FILE`, and write the device list to a spreadsheet file with `kapici export devices.csv`. See [docs/backups.md](docs/backups.md).
+Save the inventory with `kapici backup`, go back with `kapici restore FILE`, and write the device list to a spreadsheet file with `kapici export devices.csv`. See [docs/backups.md](https://github.com/barissevinc1/kapici/blob/main/docs/backups.md).
 
-Small things that do not work well yet are listed in [docs/known-limits.md](docs/known-limits.md).
+Small things that do not work well yet are listed in [docs/known-limits.md](https://github.com/barissevinc1/kapici/blob/main/docs/known-limits.md).
 
 ### Language
 
 Kapici speaks English or Turkish, following the language of your system. To choose one yourself, run `kapici language en` or `kapici language tr`; `kapici language auto` follows the system again. The choice also applies to notifications and scheduled scans. On Linux, commands with `sudo` have their own setting: `sudo kapici language en`.
 
 For a single run, set the environment variable `KAPICI_LANG` to `en` or `tr`. A few messages come from the Typer library, Windows or SQLite and are not translated. The log of the scheduled scans is always in English.
-
-## Planned features (v0.1)
-
-- ARP scan of the local subnet
-- Device inventory (MAC, IP, vendor, first/last seen) in SQLite
-- Notification via ntfy when a new device joins (available)
-- Scheduled scans on Windows and Linux (available)
-- Friendly names for known devices (available)
-- CSV/JSON export and backups (available)
-- English and Turkish user interface (available)
 
 ## Development
 
@@ -90,8 +100,8 @@ ruff check .
 mypy
 ```
 
-Contributions are welcome in English or Turkish. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome in English or Turkish. See [CONTRIBUTING.md](https://github.com/barissevinc1/kapici/blob/main/CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/barissevinc1/kapici/blob/main/LICENSE)

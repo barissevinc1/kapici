@@ -58,9 +58,11 @@ print(json.dumps([
 
 
 def _python(*args: str, **env: str) -> "subprocess.CompletedProcess[bytes]":
+    # On GitHub, Typer would add colours even if nobody can see them.
+    inherited = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "FORCE_COLOR")}
     return subprocess.run(  # noqa: S603
         [sys.executable, *args],
-        env={**os.environ, "COLUMNS": "100", **env},
+        env={**inherited, "COLUMNS": "100", **env},
         capture_output=True,
         check=False,
     )
@@ -82,6 +84,59 @@ def test_typer_headings_are_turkish() -> None:
     done = _python("-m", "kapici", "scna", KAPICI_LANG="tr", PYTHONUTF8="1")
     assert done.returncode == 2
     assert "Hata" in done.stderr.decode("utf-8")
+
+
+ALL_HELP = """
+import contextlib
+from kapici.cli import app
+import typer.main
+
+
+def show(command, path):
+    print("##", *path)
+    with contextlib.suppress(SystemExit):
+        app([*path, "--help"], prog_name="kapici")
+    for name, child in getattr(command, "commands", {}).items():
+        show(child, [*path, name])
+
+
+show(typer.main.get_command(app), [])
+"""
+
+
+@pytest.mark.parametrize("code", ["tr", "en"])
+def test_the_help_of_typer_itself_is_translated(code: str) -> None:
+    done = _python("-c", ALL_HELP, KAPICI_LANG=code, PYTHONUTF8="1")
+    assert done.returncode == 0, done.stderr
+    pages = done.stdout.decode("utf-8").split("##")[1:]
+    assert len(pages) > 15 and "Usage: kapici [OPTIONS]" in pages[0]
+    ours, others = "Bu mesajı gösterir ve çıkar.", "Show this message and exit."
+    if code == "en":
+        ours, others = others, ours
+    for page in pages:
+        assert ours in page
+        assert others not in page
+    assert ("Install completion" in pages[0]) is (code == "en")
+    assert ("Show completion" in pages[0]) is (code == "en")
+
+
+@pytest.mark.parametrize("code", ["tr", "en"])
+@pytest.mark.parametrize("command", ["version", "--help"])
+def test_a_changed_typer_breaks_no_command(code: str, command: str) -> None:
+    script = (
+        "from kapici import cli\n"
+        "def fail(self, ctx): raise AttributeError('gone')\n"
+        "cli.typer.main.get_command(cli.app)  # as before\n"
+        "translate = cli._translate_options\n"
+        "class Changed:\n"
+        "    params = ()\n"
+        "    get_help_option = fail\n"
+        "cli._translate_options = lambda command: translate(Changed())\n"
+        f"cli.app([{command!r}], prog_name='kapici')\n"
+    )
+    done = _python("-c", script, KAPICI_LANG=code, PYTHONUTF8="1")
+    assert done.returncode == 0, done.stderr
+    assert b"kapici" in done.stdout
 
 
 def test_help_to_a_narrow_encoding_does_not_crash() -> None:
@@ -227,6 +282,13 @@ def test_unusable_code_page_is_ignored(
 ) -> None:
     monkeypatch.setattr(cli, "_console_code_page", lambda: number)
     assert _written(monkeypatch) == "ağ ı ş".encode("cp1254")
+
+
+def test_no_console_is_no_code_page(code_page: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Since Python 3.14, "cp0" is an encoding on Windows.
+    monkeypatch.setattr(cli, "_console_code_page", lambda: 0)
+    monkeypatch.setattr(cli.codecs, "lookup", lambda name: pytest.fail(f"looked up {name}"))
+    assert cli._redirected_encoding() is None
 
 
 @pytest.mark.parametrize("name", ["PYTHONUTF8", "PYTHONIOENCODING"])
